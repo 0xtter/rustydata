@@ -107,7 +107,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("^G", "info", "show sheet info"),
     ("v", "toggle-multiline", "show whole cell contents on several lines (toggle)"),
     ("X", "sql", "run SQL: a query opens as a sheet, other statements just run (LOAD, SET, ATTACH...)"),
-    ("zX", "load-extension", "install and load a DuckDB extension (core or community, e.g. netquack)"),
+    ("zX", "load-extension", "list DuckDB extensions, core and community; Enter installs and loads one"),
     ("Q", "show-sql", "show the DuckDB SQL that built this sheet (save as .sql to keep it)"),
     ("^H F1 z?", "help", "list the commands"),
     ("q", "quit-sheet", "close this sheet"),
@@ -290,6 +290,8 @@ mod theme {
 }
 
 const UNDO_LIMIT: usize = 10;
+/// Published by DuckDB: every community extension with its downloads of the last week.
+const COMMUNITY_LIST: &str = "'https://community-extensions.duckdb.org/downloads-last-week.json'";
 const MAX_AUTO_WIDTH: u16 = 40;
 
 pub enum SheetKind {
@@ -297,6 +299,8 @@ pub enum SheetKind {
     Data { source: Option<String> },
     Freq { src: Rc<Table>, src_cols: Vec<Column>, keys: Vec<String>, names: Vec<String> },
     Catalog,
+    /// DuckDB extensions; Enter installs and loads one.
+    Extensions,
     Columns { parent: u64 },
     Sheets,
     Meta,
@@ -1314,10 +1318,7 @@ impl<B: Backend> App<B> {
                 let sql = self.ask("SQL: ", "")?;
                 self.run_sql(&sql)?;
             }
-            "load-extension" => {
-                let name = self.ask("extension (core or community): ", "")?;
-                self.load_extension(&name)?;
-            }
+            "load-extension" => self.open_extensions(None)?,
             "help" => {
                 let rows: Vec<Vec<String>> = COMMANDS.iter().map(|(k, c, h)| vec![k.to_string(), c.to_string(), h.to_string()]).collect();
                 let select = values_select(&["keys", "command", "description"], &rows);
@@ -1513,6 +1514,38 @@ impl<B: Backend> App<B> {
                     // the view reads this frequency table too (its bins, or its selection)
                     let freq = s.table.clone();
                     self.push_view("filtering", name, select, kind, &cols, history, vec![src, freq])
+                }
+            }
+            SheetKind::Extensions => {
+                let which = if selected { q(SEL) } else { format!("rowid = {r}") };
+                let sql = format!("SELECT name, repository FROM {t} WHERE {which} ORDER BY rowid");
+                let picked: Vec<(String, String)> = {
+                    let mut st = self.db.conn.prepare(&sql).map_err(err)?;
+                    st.query_map([], |x| Ok((x.get(0)?, x.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
+                };
+                if picked.is_empty() {
+                    return Err("no extensions selected".into());
+                }
+                let mut loaded = vec![];
+                let mut failed = None;
+                for (name, repo) in &picked {
+                    match self.load_ext(name, Some(repo == "community")) {
+                        Ok(()) => loaded.push(name.clone()),
+                        Err(e) => {
+                            failed = Some(format!("{name}: {}", e.lines().next().unwrap_or("")));
+                            break;
+                        }
+                    }
+                }
+                // Rebuild the list so the installed/loaded columns are current.
+                self.sheets.pop();
+                self.open_extensions(Some(r))?;
+                match failed {
+                    Some(e) => Err(e),
+                    None => {
+                        self.msg(format!("loaded extension {}", loaded.join(", ")));
+                        Ok(())
+                    }
                 }
             }
             SheetKind::Catalog => {
@@ -1773,18 +1806,74 @@ impl<B: Backend> App<B> {
 
     /// INSTALL + LOAD, from the core repository or else the community one.
     pub fn load_extension(&mut self, name: &str) -> Res<()> {
+        self.load_ext(name, None)?;
+        self.msg(format!("loaded extension {}", name.trim()));
+        Ok(())
+    }
+
+    /// `community`: which repository; None tries core, then community.
+    fn load_ext(&mut self, name: &str, community: Option<bool>) -> Res<()> {
         let n = name.trim().to_string();
         if n.is_empty() || !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             return Err(format!("not an extension name: {n}"));
         }
         let core = format!("INSTALL {n}; LOAD {n};");
-        let community = format!("INSTALL {n} FROM community; LOAD {n};");
-        let used = self.bg(&format!("installing {n}"), move |c| match c.execute_batch(&core) {
-            Ok(()) => Ok(core),
-            Err(_) => c.execute_batch(&community).map(|_| community),
+        let comm = format!("INSTALL {n} FROM community; LOAD {n};");
+        let used = self.bg(&format!("installing {n}"), move |c| match community {
+            Some(true) => c.execute_batch(&comm).map(|_| comm),
+            Some(false) => c.execute_batch(&core).map(|_| core),
+            None => match c.execute_batch(&core) {
+                Ok(()) => Ok(core),
+                Err(_) => c.execute_batch(&comm).map(|_| comm),
+            },
         })?;
-        self.setup.push(used);
-        self.msg(format!("loaded extension {n}"));
+        if !self.setup.contains(&used) {
+            self.setup.push(used);
+        }
+        Ok(())
+    }
+
+    /// The extensions sheet: DuckDB's own list, plus the community list downloaded by DuckDB.
+    /// Offline, it falls back to the core list.
+    fn open_extensions(&mut self, cursor: Option<u64>) -> Res<()> {
+        let core = "SELECT extension_name AS name, installed, loaded, extension_version AS version, installed_from, description FROM duckdb_extensions()";
+        let full = format!(
+            "WITH core AS ({core}), community AS (\
+               SELECT k AS name, CAST(json_extract_string(j, '$.\"' || k || '\"') AS BIGINT) AS downloads \
+               FROM (SELECT content::JSON AS j FROM read_text({COMMUNITY_LIST})) s, unnest(json_keys(s.j)) AS t(k) \
+               WHERE k <> '_last_update') \
+             SELECT coalesce(c.name, m.name) AS name, \
+               CASE WHEN c.name IS NULL OR c.installed_from = 'community' THEN 'community' ELSE 'core' END AS repository, \
+               coalesce(c.installed, false) AS installed, coalesce(c.loaded, false) AS loaded, c.version, \
+               m.downloads AS weekly_downloads, c.description, false AS {sel} \
+             FROM core c FULL JOIN community m ON c.name = m.name \
+             ORDER BY loaded DESC, installed DESC, repository DESC, weekly_downloads DESC NULLS LAST, name",
+            sel = q(SEL)
+        );
+        let offline = format!(
+            "SELECT name, CASE WHEN installed_from = 'community' THEN 'community' ELSE 'core' END AS repository, \
+               installed, loaded, version, NULL::BIGINT AS weekly_downloads, description, false AS {sel} \
+             FROM ({core}) ORDER BY loaded DESC, installed DESC, name",
+            sel = q(SEL)
+        );
+        let kind = || SheetKind::Extensions;
+        let fallback = match self.push_new("listing extensions", "extensions".into(), full, kind(), &[], vec![]) {
+            Ok(()) => None,
+            Err(e) => {
+                self.push_new("listing extensions", "extensions".into(), offline, kind(), &[], vec![])?;
+                Some(e)
+            }
+        };
+        let s = self.shm();
+        if let Some(r) = cursor {
+            s.cur_row = r;
+        }
+        if let Some(i) = s.cols.iter().position(|c| c.name == "name") {
+            s.cols[i].key = true;
+        }
+        if let Some(e) = fallback {
+            self.error(format!("community list unavailable, showing core extensions only ({})", e.lines().next().unwrap_or("")));
+        }
         Ok(())
     }
 

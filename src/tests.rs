@@ -843,19 +843,45 @@ fn sql_command_and_setup() {
     assert_eq!(t.strs("sql")[0], "SET VARIABLE threshold = 5;");
     t.keys(&["q", "X", "NOT SQL AT ALL", "Enter"]);
     assert!(t.app.status.contains("Parser Error"), "{}", t.app.status);
-    t.keys(&["zX", "bad name!", "Enter"]);
-    assert!(t.app.status.contains("not an extension name"));
+    let e = t.app.load_extension("bad name!").unwrap_err();
+    assert!(e.contains("not an extension name"), "{e}");
 }
 
-/// Needs network: installs a community extension.
+/// Works online (core + community) and offline (core only).
+#[test]
+fn extensions_sheet_lists_core_extensions() {
+    let mut t = T::with_csv("extlist");
+    t.keys(&["zX"]);
+    let s = t.sheet();
+    assert_eq!(s.name, "extensions");
+    assert_eq!(t.names(), v(&["name", "repository", "installed", "loaded", "version", "weekly_downloads", "description"]));
+    let names = t.strs("name");
+    let json = names.iter().position(|n| n == "json").expect("json is a core extension");
+    assert_eq!(t.strs("repository")[json], "core");
+    assert_eq!(t.strs("loaded")[json], "true", "json is built in");
+    // loaded extensions come first
+    let loaded = t.strs("loaded");
+    let first_unloaded = loaded.iter().position(|l| l == "false").unwrap_or(loaded.len());
+    assert!(loaded[first_unloaded..].iter().all(|l| l == "false"));
+    if !t.app.status.contains("community list unavailable") {
+        assert!(t.strs("repository").iter().filter(|r| *r == "community").count() > 100);
+    }
+}
+
+/// Needs network: installs a community extension from the extensions sheet.
 #[test]
 #[ignore]
 fn community_extension_netquack() {
     let mut t = T::with_csv("netquack");
-    t.keys(&["zX", "netquack", "Enter"]);
+    t.keys(&["zX", "/", "^netquack$", "Enter"]);
+    assert_eq!(t.strs("name")[t.sheet().cur_row as usize], "netquack");
+    t.keys(&["Enter"]);
     assert_eq!(t.app.status, "loaded extension netquack");
     assert_eq!(t.app.setup, v(&["INSTALL netquack FROM community; LOAD netquack;"]));
-    t.keys(&["=", "extract_domain('https://www.' || lower(name) || '.co.uk/x')", "Enter"]);
+    // the list was rebuilt: netquack is now loaded, so it moved up with the loaded ones
+    let i = t.strs("name").iter().position(|n| n == "netquack").unwrap();
+    assert_eq!((t.strs("installed")[i].as_str(), t.strs("loaded")[i].as_str()), ("true", "true"));
+    t.keys(&["q", "=", "extract_domain('https://www.' || lower(name) || '.co.uk/x')", "Enter"]);
     let c = t.names()[1].clone();
     assert_eq!(t.strs(&c)[0], "alice.co.uk");
 }

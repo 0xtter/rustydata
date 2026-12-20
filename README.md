@@ -44,7 +44,10 @@ Its functions can then be used in `=` columns, `z|` conditions and `X` queries.
 
     target/release/rustydata -x netquack logs.csv      # load at start (repeatable)
 
-- Inside the app: `zX` then the name (`INSTALL` + `LOAD`, core first, then community).
+- Inside the app: `zX` opens the list of every extension: core ones from DuckDB, community ones
+  from DuckDB's published list (with last week's downloads). It shows whether each is installed and
+  loaded. `Enter` installs and loads the one under the cursor, `g Enter` all selected ones; `/` searches.
+  Offline, the list shows the core extensions only.
 - Always loaded: put the statements in `~/.config/rustydata/init.sql`, for example
   `INSTALL netquack FROM community; LOAD netquack;`, or `SET` settings an extension needs.
 - Example with netquack: `=` then `extract_domain(url)` adds a domain column; `F` on it counts domains.
