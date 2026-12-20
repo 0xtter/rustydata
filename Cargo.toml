@@ -9,9 +9,14 @@ ratatui = "0.30.2"
 regex = "1.13.2"
 unicode-width = "0.2.3"
 
+# Daily builds (`cargo run --release`): optimized, but quick to rebuild.
 [profile.release]
-lto = "thin"
-codegen-units = 4
+incremental = true
 
-[profile.dev.package.libduckdb-sys]
-opt-level = 3
+# Final builds (`cargo build --profile dist`): slower to build, a bit faster and smaller.
+[profile.dist]
+inherits = "release"
+incremental = false
+lto = "fat"
+codegen-units = 1
+strip = true
