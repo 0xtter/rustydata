@@ -4,10 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-duckdb = { version = "1.20001.0", features = ["bundled"] }
+# DuckDB: compiled from source by default ("bundled"). With --no-default-features, DuckDB's
+# official pre-built libduckdb.so is downloaded instead (no C++ compile; ship it with the binary).
+duckdb = "1.20001.0"
 ratatui = "0.30.2"
 regex = "1.13.2"
 unicode-width = "0.2.3"
+
+[features]
+default = ["bundled"]
+bundled = ["duckdb/bundled"]
 
 # Daily builds (`cargo run --release`): optimized, but quick to rebuild.
 [profile.release]

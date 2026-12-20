@@ -8,6 +8,19 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
     cat data.csv | target/release/rustydata
     target/release/rustydata --ascii data.csv     # plain ASCII drawing characters
 
+## Building
+
+| Build | Command | Result |
+|---|---|---|
+| daily (quick rebuilds) | `cargo build --release` | `target/release/rustydata` |
+| final, single binary (DuckDB compiled in) | `cargo build --profile dist` | `target/dist/rustydata` |
+| final, no DuckDB compile (fast) | `RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN' cargo build --profile dist --no-default-features` | `target/dist/rustydata` + `target/duckdb-download/*/*/libduckdb.so` |
+
+- The last one uses DuckDB's official pre-built `libduckdb.so` (json, parquet and icu built in).
+  Copy it next to `rustydata`: the binary loads it from its own folder.
+- A build runs on the distro it was built on and newer ones, for the CPU it was built on
+  (x86-64, arm64...). To run on another distro, build on the oldest one you need.
+
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
 - **Keys** follow VisiData: `hjkl`, `[` `]` sort, `F` frequency, `s/t/u` select, `"` open selection,
   `e` edit, `Enter` dive, `^S` save, `q` quit...
