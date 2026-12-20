@@ -17,6 +17,17 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
 - **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
   other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
 - **Multiline**: `v` toggles rows that grow to show whole cell contents.
+- **JSON**: `(` expands a JSON column (or text holding JSON, a struct, a list) into one column per key
+  or array position; repeat on the new columns to go deeper. `zEnter` opens the cursor cell as a sheet:
+  an object as key/value rows, an array as one row per element.
+- **Clipboard** (VisiData keys): `y`/`gy` copy rows, `zy` a cell; `p`/`P` paste rows, `zp` a cell,
+  `gzp` into the selected rows. System clipboard: `Y` row, `gY` selected rows (tab-separated with
+  header), `zY` cell, `gzY` column of the selected rows; `zP`/`gzP` paste from it into the cell /
+  selected rows. Uses wl-copy/wl-paste, xclip, xsel or pbcopy/pbpaste (else OSC 52 for copying);
+  `RUSTYDATA_COPY` / `RUSTYDATA_PASTE` set other commands.
+- **Functions**: the **Ext** menu (`Alt+x`) lists "all functions" and each extension's functions.
+  `Enter` on a function goes back to your data with `=` already filled in, e.g. `upper("name")`
+  for the column you were on. An aggregate opens an `X` query instead; a table function, `FROM f()`.
 
 ## Views or copies
 

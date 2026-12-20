@@ -24,7 +24,10 @@ options:
   -h, --help            this help; press ^H or F1 inside for the commands
 
 At start, ~/.config/rustydata/init.sql (or $XDG_CONFIG_HOME/rustydata/init.sql) is run
-if it exists: put LOAD, SET or ATTACH statements there.";
+if it exists: put LOAD, SET or ATTACH statements there.
+
+System clipboard (Y, zY, zP...): wl-copy/wl-paste, xclip, xsel or pbcopy/pbpaste, else the
+terminal (OSC 52, copy only). Set RUSTYDATA_COPY / RUSTYDATA_PASTE to use other commands.";
 
 fn main() {
     let mut opts = loader::Options::default();
@@ -72,6 +75,8 @@ fn main() {
     if ascii {
         app.glyphs = &app::ASCII;
     }
+    app.clip_copy = std::env::var("RUSTYDATA_COPY").ok().filter(|c| !c.is_empty());
+    app.clip_paste = std::env::var("RUSTYDATA_PASTE").ok().filter(|c| !c.is_empty());
     let mut errors = vec![];
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)

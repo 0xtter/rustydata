@@ -53,7 +53,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("@", "type-date", "set type date"),
     ("~", "type-string", "set type string"),
     ("z~", "type-reset", "restore the type DuckDB detected"),
-    ("(", "expand-col", "expand a struct or list column into columns"),
+    ("(", "expand-col", "expand a JSON, struct or list column into columns"),
     ("+", "add-aggregator", "add or remove an aggregator on this column (used by F and W)"),
     ("z+", "show-aggregate", "show an aggregate of this column"),
     ("[", "sort-asc", "sort ascending by this column"),
@@ -85,12 +85,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("gd", "delete-selected", "delete the selected rows (they go to the clipboard)"),
     ("y", "yank-row", "copy this row to the clipboard"),
     ("gy", "yank-selected", "copy the selected rows to the clipboard"),
+    ("zy", "yank-cell", "copy this cell to the clipboard"),
+    ("zp", "paste-cell", "set this cell to the copied cell"),
+    ("gzp", "paste-cell-selected", "set this column of the selected rows to the copied cell"),
+    ("Y", "syscopy-row", "copy this row to the system clipboard (tab-separated, with header)"),
+    ("gY", "syscopy-selected", "copy the selected rows to the system clipboard (tab-separated, with header)"),
+    ("zY", "syscopy-cell", "copy this cell to the system clipboard"),
+    ("gzY", "syscopy-column", "copy this column of the selected rows to the system clipboard"),
+    ("zP", "syspaste-cell", "set this cell to the system clipboard"),
+    ("gzP", "syspaste-selected", "set this column of the selected rows to the system clipboard"),
     ("p", "paste-after", "paste the clipboard after this row"),
     ("P", "paste-before", "paste the clipboard before this row"),
     ("a", "add-row", "add a blank row after this one"),
     ("ga", "add-rows", "add N blank rows after this one"),
     ("Enter", "dive", "open this row, frequency bin (as a view), database table (as a view) or sheet"),
-    ("zEnter", "dive-copy", "like Enter, but copy a frequency bin or database table into a table"),
+    ("zEnter", "dive-copy", "open this cell (JSON, struct, list) as a sheet; on a frequency bin or database table: a copy, not a view"),
     ("gEnter", "dive-selected", "on a frequency sheet: open the rows of all selected bins"),
     ("F", "freq-col", "frequency table of this column"),
     ("gF", "freq-keys", "frequency table of the key columns"),
@@ -142,7 +151,8 @@ pub const MENU: &[(&str, char, &[&str])] = &[
     (
         "Row",
         'r',
-        &["edit-cell", "edit-selected", "add-row", "add-rows", "delete-row", "delete-selected", "yank-row", "yank-selected", "paste-after", "paste-before"],
+        &["edit-cell", "edit-selected", "add-row", "add-rows", "delete-row", "delete-selected", "yank-row", "yank-selected", "paste-after", "paste-before", "yank-cell", "paste-cell", "paste-cell-selected",
+            "syscopy-row", "syscopy-selected", "syscopy-cell", "syscopy-column", "syspaste-cell", "syspaste-selected"],
     ),
     (
         "Select",
@@ -223,8 +233,27 @@ const VIEW_OK: &[&str] = &[
     "add-col-expr", "move-col-left", "move-col-right", "type-int", "type-float", "type-currency", "type-date", "type-string", "type-reset",
     "expand-col", "add-aggregator", "show-aggregate", "open-selected", "open-selected-copy", "open-copy", "dive", "dive-copy", "dive-selected", "freq-col",
     "freq-keys", "describe", "columns-sheet", "sheets-sheet", "pivot", "open-file", "save", "undo", "info", "toggle-multiline", "sql",
-    "load-extension", "show-sql", "help", "quit-sheet", "quit-all",
+    "load-extension", "show-sql", "help", "quit-sheet", "quit-all", "yank-cell", "syscopy-row", "syscopy-cell", "syscopy-selected", "syscopy-column",
 ];
+
+pub enum MenuAct {
+    Cmd(&'static str),
+    /// Open the functions sheet, of one extension or all.
+    Functions(Option<String>),
+}
+
+pub struct MenuItem {
+    pub label: String,
+    pub keys: String,
+    pub act: MenuAct,
+}
+
+/// Menu bar categories: MENU, with the dynamic "Ext" category before Help.
+pub fn categories() -> Vec<(&'static str, char)> {
+    let mut c: Vec<(&'static str, char)> = MENU.iter().map(|m| (m.0, m.1)).collect();
+    c.insert(MENU.len() - 1, ("Ext", 'x'));
+    c
+}
 
 fn command_info(cmd: &str) -> (&'static str, &'static str) {
     COMMANDS.iter().find(|c| c.1 == cmd).map(|c| (c.0, c.2)).unwrap_or(("", ""))
@@ -259,7 +288,7 @@ mod theme {
         match kind {
             Kind::Int | Kind::Float | Kind::Currency => s.fg(Color::Cyan),
             Kind::Date => s.fg(Color::Green),
-            Kind::Struct | Kind::List => s.fg(Color::Blue),
+            Kind::Struct | Kind::List | Kind::Json => s.fg(Color::Blue),
             Kind::Str | Kind::Other => s,
         }
     }
@@ -301,6 +330,8 @@ pub enum SheetKind {
     Catalog,
     /// DuckDB extensions; Enter installs and loads one.
     Extensions,
+    /// DuckDB functions; Enter uses one on the `parent` sheet.
+    Functions { parent: u64 },
     Columns { parent: u64 },
     Sheets,
     Meta,
@@ -506,10 +537,17 @@ pub struct App<B: Backend> {
     quit: bool,
     busy: Option<String>,
     /// (label, text, cursor byte offset in text)
-    prompt_line: Option<(String, String, usize)>,
+    pub(crate) prompt_line: Option<(String, String, usize)>,
     /// Open menu: (category, item).
     pub menu: Option<(usize, usize)>,
     pub glyphs: &'static Glyphs,
+    /// Extensions with functions, for the Ext menu: (name, number of functions).
+    ext_list: Vec<(String, i64)>,
+    /// Last cell copied with zy (None inside: a NULL).
+    cell_clip: Option<Option<String>>,
+    /// Commands for the system clipboard (RUSTYDATA_COPY / RUSTYDATA_PASTE); None: detected.
+    pub clip_copy: Option<String>,
+    pub clip_paste: Option<String>,
     /// Statements run outside any sheet (LOAD, SET, ATTACH...), replayed first in .sql scripts.
     pub setup: Vec<String>,
     /// Connection for background queries, kept so its session settings last.
@@ -540,6 +578,10 @@ impl<B: Backend> App<B> {
             prompt_line: None,
             menu: None,
             glyphs: &UNICODE,
+            ext_list: vec![],
+            cell_clip: None,
+            clip_copy: None,
+            clip_paste: None,
             setup: vec![],
             worker: None,
             last_top: 0,
@@ -570,11 +612,13 @@ impl<B: Backend> App<B> {
     pub fn key(&mut self, key: &str) {
         if key == "F10" || key == "Bksp" || self.menu_hotkey(key).is_some() {
             self.prefix.clear();
+            self.refresh_ext_list();
             self.menu = Some((self.menu_hotkey(key).unwrap_or(0), 0));
             return;
         }
-        if self.prefix.is_empty() && (key == "g" || key == "z") {
-            self.prefix = key.into();
+        // Prefixes: g, z, and gz (as in VisiData's gzy, gzp...).
+        if (self.prefix.is_empty() && (key == "g" || key == "z")) || (self.prefix == "g" && key == "z") {
+            self.prefix.push_str(key);
             return;
         }
         let keys = format!("{}{key}", std::mem::take(&mut self.prefix));
@@ -598,13 +642,43 @@ impl<B: Backend> App<B> {
     /// Category opened by an Alt+letter key.
     fn menu_hotkey(&self, key: &str) -> Option<usize> {
         let c = key.strip_prefix("M-")?.chars().next()?.to_ascii_lowercase();
-        MENU.iter().position(|m| m.1 == c)
+        categories().iter().position(|m| m.1 == c)
+    }
+
+    /// Items of menu category `c`; the Ext category lists the loaded extensions.
+    pub fn menu_items(&self, c: usize) -> Vec<MenuItem> {
+        let ext = MENU.len() - 1;
+        if c == ext {
+            let mut items = vec![MenuItem { label: "all functions".into(), keys: String::new(), act: MenuAct::Functions(None) }];
+            items.extend(self.ext_list.iter().map(|(e, n)| MenuItem {
+                label: format!("{e} functions ({n})"),
+                keys: String::new(),
+                act: MenuAct::Functions(Some(e.clone())),
+            }));
+            let (keys, _) = command_info("load-extension");
+            items.push(MenuItem { label: "list and load extensions".into(), keys: keys.into(), act: MenuAct::Cmd("load-extension") });
+            return items;
+        }
+        let m = if c < ext { c } else { c - 1 };
+        MENU[m].2.iter().map(|cmd| command_info(cmd)).zip(MENU[m].2).map(|((k, h), cmd)| MenuItem { label: h.into(), keys: k.into(), act: MenuAct::Cmd(cmd) }).collect()
+    }
+
+    /// Extensions that brought functions, with how many.
+    fn refresh_ext_list(&mut self) {
+        let sql = "SELECT extension_name, count(DISTINCT function_name) FROM duckdb_functions() \
+                   WHERE coalesce(extension_name, '') <> '' GROUP BY 1 ORDER BY 1";
+        self.ext_list = self
+            .db
+            .conn
+            .prepare(sql)
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .unwrap_or_default();
     }
 
     fn menu_key(&mut self, key: &str) {
         let Some((c, i)) = self.menu else { return };
-        let n = MENU[c].2.len();
-        let cats = MENU.len();
+        let n = self.menu_items(c).len();
+        let cats = categories().len();
         self.menu = match key {
             "Left" | "h" => Some(((c + cats - 1) % cats, 0)),
             "Right" | "l" | "Tab" => Some(((c + 1) % cats, 0)),
@@ -614,7 +688,15 @@ impl<B: Backend> App<B> {
             "End" => Some((c, n - 1)),
             "Enter" => {
                 self.menu = None;
-                self.run_cmd(MENU[c].2[i]);
+                match self.menu_items(c).swap_remove(i).act {
+                    MenuAct::Cmd(cmd) => self.run_cmd(cmd),
+                    MenuAct::Functions(ext) => {
+                        self.status.clear();
+                        if let Err(e) = self.open_functions(ext.as_deref()) {
+                            self.error(e);
+                        }
+                    }
+                }
                 return;
             }
             "Esc" | "q" | "F10" | "Bksp" | "^C" => None,
@@ -988,23 +1070,7 @@ impl<B: Backend> App<B> {
             }
             "add-col-expr" => {
                 let e = self.ask("new column = (SQL expression) ", "")?;
-                let t = self.t();
-                let ty: String = self
-                    .db
-                    .conn
-                    .query_row(&format!("SELECT column_type FROM (DESCRIBE SELECT ({e}) FROM {t})"), [], |r| r.get(0))
-                    .map_err(err)?;
-                let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
-                let mut name = e.clone();
-                while self.sh().cols.iter().any(|c| c.name.eq_ignore_ascii_case(&name)) {
-                    name.push('_');
-                }
-                let col = Column { name, src: Src::Expr(e), ty, ..Column::base("", "") };
-                self.change_cols(|s| {
-                    let at = at.max(s.cols.iter().filter(|c| c.key).count());
-                    s.cols.insert(at, col);
-                    s.cur_col = s.vis().iter().position(|&j| j == at).unwrap_or(s.cur_col);
-                });
+                self.add_col_expr(e)?;
             }
             "move-col-left" | "move-col-right" => {
                 let s = self.sh();
@@ -1150,36 +1216,67 @@ impl<B: Backend> App<B> {
                 }
             }
             "edit-cell" => {
-                let c = self.col()?;
-                let Src::Base(base) = &c.src else { return Err("computed columns cannot be edited".into()) };
-                let (t, r) = (self.t(), self.sh().cur_row);
-                if r >= self.sh().nrows {
-                    return Err("no row".into());
-                }
-                let old: Option<String> = self
-                    .db
-                    .conn
-                    .query_row(&format!("SELECT CAST({} AS VARCHAR) FROM {t} WHERE rowid = {r}", q(base)), [], |x| x.get(0))
-                    .map_err(err)?;
+                let (c, base) = self.editable_col()?;
+                let old = self.base_value(&base)?;
                 let v = self.ask(&format!("{}: ", c.name), old.as_deref().unwrap_or(""))?;
-                self.set_cell(r, base, &c.ty, Some(v))?;
-                self.push_undo(Undo::Cell { row: r, base: base.clone(), ty: c.ty.clone(), old });
+                self.set_current_cell(Some(v))?;
             }
             "edit-selected" => {
-                let c = self.col()?;
-                let Src::Base(base) = &c.src else { return Err("computed columns cannot be edited".into()) };
+                let (c, _) = self.editable_col()?;
                 if self.sh().nsel == 0 {
                     return Err("no rows selected".into());
                 }
                 let v = self.ask(&format!("set {} of selected rows to: ", c.name), "")?;
-                let val = value_sql(&v, &c.ty);
-                let sql = format!(
-                    "SELECT * REPLACE (CASE WHEN {s} THEN {val} ELSE {b} END AS {b}) FROM {} ORDER BY rowid",
-                    self.t(),
-                    s = q(SEL),
-                    b = q(base)
-                );
-                self.replace_table("editing", sql)?;
+                self.set_selected_cells(Some(v))?;
+            }
+            "yank-cell" => {
+                let v = self.cell_value()?;
+                self.msg(format!("copied {}", v.as_deref().unwrap_or("null")));
+                self.cell_clip = Some(v);
+            }
+            "paste-cell" | "paste-cell-selected" => {
+                let v = self.cell_clip.clone().ok_or("no cell copied (zy copies one)")?;
+                if cmd == "paste-cell" { self.set_current_cell(v)? } else { self.set_selected_cells(v)? }
+            }
+            "syspaste-cell" | "syspaste-selected" => {
+                let text = self.sys_paste()?;
+                let v = text.strip_suffix('\n').unwrap_or(&text).to_string();
+                if cmd == "syspaste-cell" { self.set_current_cell(Some(v))? } else { self.set_selected_cells(Some(v))? }
+            }
+            "syscopy-cell" => {
+                let v = self.cell_value()?.unwrap_or_default();
+                self.sys_copy(&v)?;
+                self.msg("copied the cell to the system clipboard");
+            }
+            "syscopy-row" | "syscopy-selected" | "syscopy-column" => {
+                let s = self.sh();
+                let cols: Vec<String> = if cmd == "syscopy-column" {
+                    vec![self.col()?.aliased()]
+                } else {
+                    s.vis().iter().map(|&i| s.cols[i].aliased()).collect()
+                };
+                if cols.is_empty() {
+                    return Err("no visible column".into());
+                }
+                let rows = if cmd == "syscopy-row" {
+                    if s.table.view { format!(" LIMIT 1 OFFSET {}", s.cur_row) } else { format!(" WHERE rowid = {}", s.cur_row) }
+                } else if s.nsel == 0 {
+                    return Err("no rows selected".into());
+                } else {
+                    format!(" WHERE {}{}", q(SEL), s.table.order())
+                };
+                let select = format!("SELECT {} FROM {}{rows}", cols.join(", "), s.table.q());
+                // Rows as tab-separated text with a header, like VisiData; a column: one value per line.
+                let header = cmd != "syscopy-column";
+                let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
+                let sql = format!("COPY ({select}) TO {} (FORMAT csv, DELIMITER '\t', HEADER {header})", lit(&tmp.to_string_lossy()));
+                self.bg_exec("copying", sql)?;
+                let text = std::fs::read_to_string(&tmp).map_err(err);
+                let _ = std::fs::remove_file(&tmp);
+                let text = text?;
+                let n = text.lines().count().saturating_sub(header as usize);
+                self.sys_copy(&text)?;
+                self.msg(format!("copied {n} {} to the system clipboard", if cmd == "syscopy-column" { "values" } else { "rows" }));
             }
             "delete-row" | "delete-selected" => {
                 let w = if cmd == "delete-row" { format!("rowid = {}", self.sh().cur_row) } else { q(SEL) };
@@ -1334,6 +1431,152 @@ impl<B: Backend> App<B> {
         Ok(())
     }
 
+    /// Adds a column computed by `e`, after the cursor column.
+    fn add_col_expr(&mut self, e: String) -> Res<()> {
+        let t = self.t();
+        let ty: String = self
+            .db
+            .conn
+            .query_row(&format!("SELECT column_type FROM (DESCRIBE SELECT ({e}) FROM {t})"), [], |r| r.get(0))
+            .map_err(err)?;
+        let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
+        let mut name = e.clone();
+        while self.sh().cols.iter().any(|c| c.name.eq_ignore_ascii_case(&name)) {
+            name.push('_');
+        }
+        let col = Column { name, src: Src::Expr(e), ty, ..Column::base("", "") };
+        self.change_cols(|s| {
+            let at = at.max(s.cols.iter().filter(|c| c.key).count());
+            s.cols.insert(at, col);
+            s.cur_col = s.vis().iter().position(|&j| j == at).unwrap_or(s.cur_col);
+        });
+        Ok(())
+    }
+
+    /// The cursor column and its table column, if it can be edited.
+    fn editable_col(&self) -> Res<(Column, String)> {
+        let c = self.col()?;
+        match &c.src {
+            Src::Base(b) => {
+                let b = b.clone();
+                Ok((c, b))
+            }
+            Src::Expr(_) => Err("computed columns cannot be edited".into()),
+        }
+    }
+
+    /// Stored value of column `base` on the cursor row.
+    fn base_value(&self, base: &str) -> Res<Option<String>> {
+        let (t, r) = (self.t(), self.sh().cur_row);
+        if r >= self.sh().nrows {
+            return Err("no row".into());
+        }
+        self.db.conn.query_row(&format!("SELECT CAST({} AS VARCHAR) FROM {t} WHERE rowid = {r}", q(base)), [], |x| x.get(0)).map_err(err)
+    }
+
+    /// Displayed value of the cursor cell (works on views too).
+    fn cell_value(&self) -> Res<Option<String>> {
+        let s = self.sh();
+        let c = self.col()?;
+        let rows = fetch(&self.db.conn, &s.table.name, s.table.view, &[&c], s.cur_row, s.cur_row + 1).map_err(err)?;
+        rows.into_iter().next().map(|r| r.cells.into_iter().next().flatten()).ok_or_else(|| "no row".to_string())
+    }
+
+    /// Sets the cursor cell (None: NULL), undoable.
+    fn set_current_cell(&mut self, v: Option<String>) -> Res<()> {
+        let (c, base) = self.editable_col()?;
+        let old = self.base_value(&base)?;
+        let r = self.sh().cur_row;
+        self.set_cell(r, &base, &c.ty, v)?;
+        self.push_undo(Undo::Cell { row: r, base, ty: c.ty, old });
+        Ok(())
+    }
+
+    /// Sets the cursor column of every selected row (None: NULL).
+    fn set_selected_cells(&mut self, v: Option<String>) -> Res<()> {
+        let (c, base) = self.editable_col()?;
+        if self.sh().nsel == 0 {
+            return Err("no rows selected".into());
+        }
+        let val = v.map(|v| value_sql(&v, &c.ty)).unwrap_or_else(|| "NULL".into());
+        let sql = format!(
+            "SELECT * REPLACE (CASE WHEN {s} THEN {val} ELSE {b} END AS {b}) FROM {} ORDER BY rowid",
+            self.t(),
+            s = q(SEL),
+            b = q(&base)
+        );
+        self.replace_table("editing", sql)
+    }
+
+    /// Copies to the system clipboard: RUSTYDATA_COPY, else wl-copy / xclip / xsel / pbcopy,
+    /// else the terminal itself through the OSC 52 escape sequence.
+    fn sys_copy(&mut self, text: &str) -> Res<()> {
+        if let Some(cmd) = &self.clip_copy {
+            return pipe_to(&["sh", "-c", cmd], text).map_err(|e| format!("{cmd}: {e}"));
+        }
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let tools: [&[&str]; 4] = [&["wl-copy"], &["xclip", "-selection", "clipboard"], &["xsel", "--clipboard", "--input"], &["pbcopy"]];
+        for tool in tools.iter().filter(|t| wayland || t[0] != "wl-copy") {
+            if pipe_to(tool, text).is_ok() {
+                return Ok(());
+            }
+        }
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes())).and_then(|_| out.flush()).map_err(err)
+    }
+
+    /// Reads the system clipboard: RUSTYDATA_PASTE, else wl-paste / xclip / xsel / pbpaste.
+    fn sys_paste(&mut self) -> Res<String> {
+        let custom: Vec<String>;
+        let tools: Vec<Vec<&str>> = match &self.clip_paste {
+            Some(cmd) => {
+                custom = vec!["sh".into(), "-c".into(), cmd.clone()];
+                vec![custom.iter().map(String::as_str).collect()]
+            }
+            None => vec![
+                vec!["wl-paste", "--no-newline"],
+                vec!["xclip", "-selection", "clipboard", "-o"],
+                vec!["xsel", "--clipboard", "--output"],
+                vec!["pbpaste"],
+            ],
+        };
+        for tool in &tools {
+            if let Ok(out) = std::process::Command::new(tool[0]).args(&tool[1..]).stderr(std::process::Stdio::null()).output() {
+                if out.status.success() {
+                    return String::from_utf8(out.stdout).map_err(|_| "the clipboard is not text".into());
+                }
+            }
+        }
+        Err("cannot read the system clipboard: install wl-clipboard or xclip, or set RUSTYDATA_PASTE".into())
+    }
+
+    /// Sheet of DuckDB functions (of one extension, or all); Enter uses one on the sheet below.
+    pub fn open_functions(&mut self, ext: Option<&str>) -> Res<()> {
+        let parent = self.sheets.last().map(|s| s.id).unwrap_or(0);
+        let filter = ext.map(|e| format!(" AND extension_name = {}", lit(e))).unwrap_or_default();
+        let select = format!(
+            "SELECT function_name AS function, coalesce(extension_name, '') AS extension, function_type AS type, \
+               function_name || '(' || array_to_string(list_transform(range(coalesce(len(parameters), 0)), \
+                 lambda i: coalesce(parameters[i + 1], '?') || coalesce(' ' || parameter_types[i + 1], '')), ', ') || ')' AS signature, \
+               return_type AS returns, description, array_to_string(examples, '  ') AS examples, false AS {} \
+             FROM duckdb_functions() \
+             WHERE database_name = 'system' AND schema_name = 'main' \
+               AND function_type IN ('scalar', 'aggregate', 'macro', 'table', 'table_macro') \
+               AND NOT starts_with(function_name, '__'){filter} \
+             ORDER BY function_name, signature",
+            q(SEL)
+        );
+        let name = format!("{}_functions", ext.unwrap_or("all"));
+        self.push_new("listing functions", name, select, SheetKind::Functions { parent }, &[], vec![])?;
+        let s = self.shm();
+        s.cols[0].key = true;
+        if s.nrows == 0 {
+            self.msg("no functions found");
+        }
+        Ok(())
+    }
+
     fn ask(&mut self, label: &str, init: &str) -> Res<String> {
         self.prompt(label, init).ok_or_else(|| "cancelled".to_string())
     }
@@ -1432,7 +1675,38 @@ impl<B: Backend> App<B> {
                 }
                 (1..=n.min(MAX)).map(|k| Column { name: format!("{}[{k}]", c.name), src: Src::Expr(format!("({e})[{k}]")), ty: ty.clone(), ..Column::base("", "") }).collect()
             }
-            _ => return Err("only struct and list columns can be expanded".into()),
+            // JSON, or text holding JSON: one column per object key, else per array position.
+            Kind::Json | Kind::Str => {
+                const MAX: usize = 200;
+                let j = if c.kind() == Kind::Json { e.clone() } else { format!("TRY_CAST({e} AS JSON)") };
+                // keys in order of first appearance
+                let sql = format!(
+                    "SELECT ks[i + 1] AS k FROM (SELECT json_keys({j}) AS ks, row_number() OVER () AS rn FROM {t} \
+                     WHERE json_type({j}) = 'OBJECT'), unnest(range(len(ks))) AS u(i) \
+                     GROUP BY k ORDER BY min(rn * 1000000 + i) LIMIT {}",
+                    MAX + 1
+                );
+                let mut keys: Vec<String> = self.bg("expanding", move |c| c.prepare(&sql)?.query_map([], |r| r.get(0))?.collect())?;
+                if keys.len() > MAX {
+                    keys.truncate(MAX);
+                    self.msg(format!("expanding the first {MAX} keys"));
+                }
+                let json_col = |name: String, path: String| Column { name, src: Src::Expr(format!("json_extract({j}, {})", lit(&path))), ty: "JSON".into(), ..Column::base("", "") };
+                if !keys.is_empty() {
+                    keys.into_iter().map(|k| json_col(format!("{}.{k}", c.name), json_pointer(&k))).collect()
+                } else {
+                    let sql = format!("SELECT CAST(coalesce(max(json_array_length({j})), 0) AS BIGINT) FROM {t} WHERE json_type({j}) = 'ARRAY'");
+                    let n: i64 = self.bg("expanding", move |c| c.query_row(&sql, [], |r| r.get(0)))?;
+                    if n == 0 {
+                        return Err("only struct, list and JSON columns can be expanded".into());
+                    }
+                    if n > MAX as i64 {
+                        self.msg(format!("expanding the first {MAX} of {n} items"));
+                    }
+                    (1..=n.min(MAX as i64)).map(|k| json_col(format!("{}[{k}]", c.name), format!("/{}", k - 1))).collect()
+                }
+            }
+            _ => return Err("only struct, list and JSON columns can be expanded".into()),
         };
         self.change_cols(|s| {
             s.cols[i].hidden = true;
@@ -1443,6 +1717,50 @@ impl<B: Backend> App<B> {
             }
         });
         Ok(())
+    }
+
+    /// VisiData's zEnter: the cursor cell (JSON object or array, struct, list) as a sheet.
+    /// An object gives key/value rows, an array one row per element; values stay JSON.
+    fn open_cell(&mut self) -> Res<()> {
+        let c = self.col()?;
+        let e = c.expr();
+        let json = match c.kind() {
+            Kind::Struct | Kind::List => format!("to_json({e})"),
+            Kind::Json => e,
+            _ => format!("TRY_CAST({e} AS JSON)"),
+        };
+        let s = self.sh();
+        let raw = Column { name: "v".into(), src: Src::Expr(format!("CAST({json} AS VARCHAR)")), ty: "VARCHAR".into(), ..Column::base("", "") };
+        let rows = fetch(&self.db.conn, &s.table.name, s.table.view, &[&raw], s.cur_row, s.cur_row + 1).map_err(err)?;
+        let text = rows.into_iter().next().and_then(|r| r.cells.into_iter().next().flatten());
+        let not_nested = || "this cell is not a JSON object or array, a struct or a list".to_string();
+        let text = text.ok_or_else(not_nested)?;
+        let json_type = |j: &str| -> Res<Option<String>> { self.db.conn.query_row(&format!("SELECT json_type({j})"), [], |r| r.get(0)).map_err(|_| not_nested()) };
+        let mut j = format!("{}::JSON", lit(&text));
+        let mut ty = json_type(&j)?;
+        if ty.as_deref() == Some("VARCHAR") {
+            // A JSON string whose text is JSON itself (a text column holding JSON): unwrap it once.
+            let inner: Option<String> = self.db.conn.query_row(&format!("SELECT json_extract_string({j}, '$')"), [], |r| r.get(0)).map_err(err)?;
+            if let Some(inner) = inner {
+                let ij = format!("TRY_CAST({} AS JSON)", lit(&inner));
+                if let Ok(t @ Some(_)) = json_type(&ij) {
+                    (j, ty) = (ij, t);
+                }
+            }
+        }
+        let select = match ty.as_deref() {
+            Some("OBJECT") => format!(
+                // unnest in the select list keeps the keys in document order
+                "SELECT k AS key, json_extract(j, '/' || replace(replace(k, '~', '~0'), '/', '~1')) AS value, false AS {} \
+                 FROM (SELECT j, unnest(json_keys(j)) AS k FROM (SELECT {j} AS j))",
+                q(SEL)
+            ),
+            Some("ARRAY") => format!("SELECT unnest(json_extract({j}, '$[*]')) AS value, false AS {}", q(SEL)),
+            _ => return Err(not_nested()),
+        };
+        let name = format!("{}[{}].{}", s.name, s.cur_row, c.name);
+        let history = s.history.clone();
+        self.push_new("opening", name, select, SheetKind::Data { source: None }, &[], history)
     }
 
     fn freq(&mut self, keys: bool) -> Res<()> {
@@ -1516,6 +1834,32 @@ impl<B: Backend> App<B> {
                     self.push_view("filtering", name, select, kind, &cols, history, vec![src, freq])
                 }
             }
+            SheetKind::Functions { parent } => {
+                let get = |c: &str| -> Res<String> {
+                    self.db.conn.query_row(&format!("SELECT {} FROM {t} WHERE rowid = {r}", q(c)), [], |x| x.get(0)).map_err(err)
+                };
+                let (f, ty) = (get("function")?, get("type")?);
+                let parent = *parent;
+                self.sheets.pop();
+                let p = self.sheets.iter().position(|s| s.id == parent).ok_or("the sheet the functions were opened from is closed")?;
+                let s = self.sheets.remove(p);
+                self.sheets.push(s);
+                let arg = self.col().map(|c| c.expr()).unwrap_or_default();
+                match ty.as_str() {
+                    "scalar" | "macro" => {
+                        let e = self.ask("new column = (SQL expression) ", &format!("{f}({arg})"))?;
+                        self.add_col_expr(e)
+                    }
+                    "aggregate" => {
+                        let sql = self.ask("SQL: ", &format!("SELECT {f}({arg}) FROM {}", self.t()))?;
+                        self.run_sql(&sql)
+                    }
+                    _ => {
+                        let sql = self.ask("SQL: ", &format!("FROM {f}()"))?;
+                        self.run_sql(&sql)
+                    }
+                }
+            }
             SheetKind::Extensions => {
                 let which = if selected { q(SEL) } else { format!("rowid = {r}") };
                 let sql = format!("SELECT name, repository FROM {t} WHERE {which} ORDER BY rowid");
@@ -1578,13 +1922,26 @@ impl<B: Backend> App<B> {
                 self.sheets.push(s);
                 Ok(())
             }
+            SheetKind::Data { .. } | SheetKind::Meta if copy => self.open_cell(),
             SheetKind::Data { .. } | SheetKind::Meta => {
+                // Values as JSON, not text: nested ones (structs, lists, JSON) can then be opened
+                // with zEnter or expanded with (, and plain ones still display as themselves.
                 let cols: Vec<Column> = s.vis().iter().map(|&i| s.cols[i].clone()).collect();
-                let fetched = fetch(&self.db.conn, &s.table.name, s.table.view, &cols.iter().collect::<Vec<_>>(), r, r + 1).map_err(err)?;
-                let row = fetched.into_iter().next().ok_or("no row")?;
-                let rows: Vec<Vec<String>> = cols.iter().zip(row.cells).map(|(c, v)| vec![c.name.clone(), v.unwrap_or_default()]).collect();
+                if cols.is_empty() {
+                    return Err("no visible column".into());
+                }
+                let names: Vec<String> = cols.iter().map(|c| lit(&c.name)).collect();
+                let values: Vec<String> = cols.iter().map(|c| format!("to_json({})", c.expr())).collect();
+                let row = if s.table.view { format!("(SELECT * FROM {t} LIMIT 1 OFFSET {r})") } else { format!("(SELECT * FROM {t} WHERE rowid = {r})") };
+                let select = format!(
+                    "SELECT unnest([{}]) AS \"column\", unnest([{}]) AS value, false AS {} FROM {row}",
+                    names.join(", "),
+                    values.join(", "),
+                    q(SEL)
+                );
                 let name = format!("{}[{r}]", s.name);
-                self.push_new("opening", name, values_select(&["column", "value"], &rows), SheetKind::Meta, &[], vec![])
+                let history = s.history.clone();
+                self.push_new("opening", name, select, SheetKind::Meta, &[], history)
             }
         }
     }
@@ -2031,12 +2388,12 @@ impl<B: Backend> App<B> {
         ops.push((0, 0, " ".repeat(w as usize), theme::bar()));
         let mut x = 1u16;
         let mut cat_x = vec![];
-        for (i, (label, hot, _)) in MENU.iter().enumerate() {
+        for (i, (label, hot)) in categories().into_iter().enumerate() {
             cat_x.push(x);
             let open = self.menu.map(|m| m.0) == Some(i);
             let base = if open { theme::accent() } else { theme::bar() };
             ops.push((x, 0, format!(" {label} "), base));
-            if let Some(p) = label.to_lowercase().find(*hot) {
+            if let Some(p) = label.to_lowercase().find(hot) {
                 ops.push((x + 1 + p as u16, 0, label[p..p + 1].to_string(), if open { base } else { theme::bar().patch(theme::hotkey()) }));
             }
             x += label.width() as u16 + 2;
@@ -2051,13 +2408,20 @@ impl<B: Backend> App<B> {
         let mut cursor = None;
         if let Some((label, text, pos)) = &self.prompt_line {
             ops.push((0, status_y, " ".repeat(w as usize), Style::new()));
-            ops.push((0, status_y, label.clone(), theme::label()));
+            // A long label gives way to the text, but keeps at least a third of the line.
+            let label = fit(label, (w as usize / 3).max(label.width().min(w as usize / 2)), g);
             let lw = label.width() as u16;
-            ops.push((lw, status_y, text.clone(), Style::new()));
-            cursor = Some(Position::new((lw + text[..*pos].width() as u16).min(w.saturating_sub(1)), status_y));
+            ops.push((0, status_y, label, theme::label()));
+            let (shown, cx) = scroll_to_cursor(text, *pos, w.saturating_sub(lw + 1) as usize, g);
+            ops.push((lw, status_y, shown, Style::new()));
+            cursor = Some(Position::new((lw + cx as u16).min(w.saturating_sub(1)), status_y));
         } else if let Some((c, i)) = self.menu {
-            let (keys, _) = command_info(MENU[c].2[i]);
-            let msg = format!("{}  Enter run  Esc close    {}  [{keys}]", g.nav, MENU[c].2[i]);
+            let item = self.menu_items(c).swap_remove(i);
+            let what = match &item.act {
+                MenuAct::Cmd(cmd) => format!("{cmd}  [{}]", item.keys),
+                MenuAct::Functions(_) => "open the functions sheet: Enter on a function adds it as a column".into(),
+            };
+            let msg = format!("{}  Enter run  Esc close    {what}", g.nav);
             ops.push((0, status_y, fit(&msg, w as usize, g), theme::dim()));
         } else if let Some(s) = self.sheets.last() {
             let mut x = 0u16;
@@ -2095,7 +2459,8 @@ impl<B: Backend> App<B> {
 
         // Open menu: a box under its category, drawn last so it covers the table.
         if let Some((c, i)) = self.menu {
-            let items: Vec<(&str, &str)> = MENU[c].2.iter().map(|cmd| command_info(cmd)).map(|(k, h)| (h, k)).collect();
+            let owned = self.menu_items(c);
+            let items: Vec<(&str, &str)> = owned.iter().map(|m| (m.label.as_str(), m.keys.as_str())).collect();
             let hw = items.iter().map(|(h, _)| h.width()).max().unwrap_or(0);
             let kw = items.iter().map(|(_, k)| k.width()).max().unwrap_or(0);
             let bw = (hw + kw + 5) as u16;
@@ -2196,6 +2561,71 @@ impl<B: Backend> App<B> {
         self.prompt_line = None;
         Some(text.into_iter().collect())
     }
+}
+
+/// JSON pointer to an object key ("~" and "/" escaped).
+fn json_pointer(key: &str) -> String {
+    format!("/{}", key.replace('~', "~0").replace('/', "~1"))
+}
+
+/// The part of `text` to show in `room` columns so the cursor (byte offset `pos`) is visible,
+/// and the cursor's column in it. Cut parts are marked with the ellipsis glyph.
+pub fn scroll_to_cursor(text: &str, pos: usize, room: usize, g: &Glyphs) -> (String, usize) {
+    let room = room.max(2);
+    let chars: Vec<char> = text.chars().collect();
+    let cur = text[..pos].chars().count();
+    let width = |cs: &[char]| cs.iter().map(|&c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
+    if width(&chars) < room {
+        return (text.to_string(), width(&chars[..cur]));
+    }
+    let cw = |i: usize| chars.get(i).map_or(1, |&c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0));
+    // Columns needed from `start` to show the cursor cell, with a leading "…" if cut
+    // and a trailing one if text follows the cursor character.
+    let need = |start: usize| usize::from(start > 0) + width(&chars[start..cur]) + cw(cur) + usize::from(cur + 1 < chars.len());
+    let mut start = 0;
+    while start < cur && need(start) > room {
+        start += 1;
+    }
+    let lead = usize::from(start > 0);
+    let mut out: String = if lead == 1 { g.more.to_string() } else { String::new() };
+    let mut used = lead;
+    for i in start..chars.len() {
+        let more_after = usize::from(i + 1 < chars.len());
+        if used + cw(i) + more_after > room {
+            out.push(g.more);
+            break;
+        }
+        out.push(chars[i]);
+        used += cw(i);
+    }
+    (out, lead + width(&chars[start..cur]))
+}
+
+/// Runs a command with `text` on its stdin; Err if it is missing or fails.
+fn pipe_to(cmd: &[&str], text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(cmd[0]).args(&cmd[1..]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    child.stdin.take().expect("piped stdin").write_all(text.as_bytes())?;
+    let status = child.wait()?;
+    if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("exited with {status}"))) }
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// Splits a script on `;` outside quotes and `--` comments.

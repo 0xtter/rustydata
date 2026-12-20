@@ -97,7 +97,7 @@ impl T {
     fn col(&self, name: &str) -> Vec<Option<String>> {
         let s = self.sheet();
         let c = s.cols.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no column {name}"));
-        let sql = format!("SELECT CAST({} AS VARCHAR) FROM {}{}", c.expr(), s.table.q(), s.table.order());
+        let sql = format!("SELECT {} FROM {}{}", c.display(), s.table.q(), s.table.order());
         let mut st = self.app.db.conn.prepare(&sql).unwrap();
         st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
     }
@@ -903,4 +903,209 @@ fn session_settings_reach_every_connection() {
     // a CREATE ran once only
     t.keys(&["X", "SELECT count(*) AS n FROM side", "Enter"]);
     assert_eq!(t.strs("n"), v(&["1"]));
+}
+
+#[test]
+fn prompt_scrolls_to_the_cursor() {
+    use crate::app::{scroll_to_cursor, UNICODE};
+    let g = &UNICODE;
+    // fits: unchanged
+    assert_eq!(scroll_to_cursor("abc", 3, 10, g), ("abc".into(), 3));
+    // cursor at the end of a long text: the end is shown, cursor inside the room
+    let text: String = ('a'..='z').collect();
+    let (shown, cx) = scroll_to_cursor(&text, text.len(), 10, g);
+    assert!(shown.starts_with('…') && shown.ends_with('z'), "{shown}");
+    assert!(cx < 10 && shown.chars().count() <= 10, "{shown} {cx}");
+    assert_eq!(shown.chars().nth(cx - 1), Some('z'));
+    // cursor at the start: the start is shown, the cut end marked
+    let (shown, cx) = scroll_to_cursor(&text, 0, 10, g);
+    assert!(shown.starts_with('a') && shown.ends_with('…') && cx == 0, "{shown}");
+    // cursor in the middle stays visible, on the right character
+    let (shown, cx) = scroll_to_cursor(&text, 15, 10, g);
+    assert_eq!(shown.chars().nth(cx), Some('p'), "{shown} {cx}");
+    // wide characters
+    let (shown, cx) = scroll_to_cursor(&"日本".repeat(10), 60, 9, g);
+    assert!(cx <= 8 && shown.ends_with('本'), "{shown} {cx}");
+}
+
+#[test]
+fn long_prompt_is_drawn_around_the_cursor() {
+    let mut t = T::with_csv("promptdraw");
+    let text = format!("{}END", "x".repeat(200));
+    t.app.prompt_line = Some(("new column = (SQL expression) ".into(), text.clone(), text.len()));
+    t.app.draw();
+    let last = t.screen().lines().last().unwrap().to_string();
+    assert!(last.contains("xxxEND"), "{last}");
+    let cur = t.app.term.get_cursor_position().unwrap();
+    assert!(cur.x < 100, "{cur:?}");
+    assert_eq!(&last.chars().nth(cur.x as usize - 1).map(String::from).unwrap(), "D");
+}
+
+#[test]
+fn cell_and_system_clipboard() {
+    let mut t = T::with_csv("clip");
+    let out = t.dir.join("clip.txt");
+    t.app.clip_copy = Some(format!("cat > '{}'", out.display()));
+    t.app.clip_paste = Some("printf 'Rome\\n'".into());
+    let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap();
+    // zy / zp: copy alice's city to bob
+    t.goto("city");
+    t.keys(&["zy", "j", "zp"]);
+    assert_eq!(t.strs("city")[..2], v(&["Paris", "Paris"]));
+    t.keys(&["U"]);
+    assert_eq!(t.strs("city")[1], "Lyon");
+    // gzp: to every selected row
+    // s moves down: this selects rows 1 (bob, Lyon) and 3 (dave, null)
+    t.keys(&["s", "j", "s", "gzp"]);
+    assert_eq!((t.strs("city")[1].as_str(), t.strs("city")[3].as_str()), ("Paris", "Paris"));
+    // zY: one cell
+    t.goto("amount");
+    t.keys(&["gk", "zY"]);
+    assert_eq!(read(&out), "10");
+    // Y: the row as tab-separated text with a header
+    t.keys(&["Y"]);
+    assert_eq!(read(&out), "name\tcity\tamount\tprice\nalice\tParis\t10\t$1,200.50\n");
+    // gY: selected rows; gzY: one column of them
+    t.keys(&["gY"]);
+    assert_eq!(read(&out).lines().count(), 3, "{}", read(&out));
+    t.keys(&["gzY"]);
+    assert_eq!(read(&out), "3\n7\n");
+    assert_eq!(t.app.status, "copied 2 values to the system clipboard");
+    // zP / gzP: from the system clipboard, trailing newline dropped
+    t.goto("city");
+    t.keys(&["zP"]);
+    assert_eq!(t.strs("city")[0], "Rome");
+    t.keys(&["gzP"]);
+    assert_eq!((t.strs("city")[1].as_str(), t.strs("city")[2].as_str(), t.strs("city")[3].as_str()), ("Rome", "Paris", "Rome"));
+    // a failing copy command is reported
+    t.app.clip_copy = Some("exit 3".into());
+    t.keys(&["zY"]);
+    assert!(t.app.status.contains("exit 3"), "{}", t.app.status);
+}
+
+#[test]
+fn ext_menu_and_functions_sheet() {
+    use crate::app::{categories, MenuAct};
+    let mut t = T::with_csv("functions");
+    let ext = categories().iter().position(|c| c.0 == "Ext").unwrap();
+    t.keys(&["M-x"]);
+    assert_eq!(t.app.menu, Some((ext, 0)));
+    let items = t.app.menu_items(ext);
+    assert_eq!(items[0].label, "all functions");
+    assert!(items.iter().any(|i| i.label.starts_with("core_functions functions")), "{:?}", items.iter().map(|i| &i.label).collect::<Vec<_>>());
+    assert!(matches!(items.last().unwrap().act, MenuAct::Cmd("load-extension")));
+    // all functions, find upper, Enter: back on the data with = prefilled on the cursor column
+    t.keys(&["Enter"]);
+    assert_eq!(t.sheet().name, "all_functions");
+    assert!(t.sheet().nrows > 300, "{}", t.sheet().nrows);
+    assert_eq!(t.names(), v(&["function", "extension", "type", "signature", "returns", "description", "examples"]));
+    t.keys(&["/", "^upper$", "Enter"]);
+    let r = t.sheet().cur_row as usize;
+    assert_eq!(t.strs("signature")[r], "upper(string VARCHAR)");
+    t.keys(&["Enter", "Enter"]);
+    assert_eq!(t.sheet().name, "people");
+    assert_eq!(t.strs("upper(\"name\")")[0], "ALICE");
+    // an aggregate opens a query
+    t.goto("amount");
+    t.keys(&["M-x", "Enter", "/", "^max$", "Enter", "Enter", "Enter"]);
+    assert_eq!(t.sheet().name, "query");
+    assert_eq!(t.col(&t.names()[0]), vec![Some("10".to_string())]);
+    // one extension's functions
+    t.keys(&["q", "M-x"]);
+    let json = t.app.menu_items(ext).iter().position(|i| i.label.starts_with("core_functions functions")).unwrap();
+    for _ in 0..json {
+        t.keys(&["Down"]);
+    }
+    t.keys(&["Enter"]);
+    assert_eq!(t.sheet().name, "core_functions_functions");
+    assert!(t.strs("extension").iter().all(|e| e == "core_functions"));
+}
+
+#[test]
+fn json_column_expand_and_open_cell() {
+    let mut t = T::new("jsoncol");
+    let path = t.dir.join("hosts.duckdb");
+    {
+        let c = duckdb::Connection::open(&path).unwrap();
+        c.execute_batch(
+            r#"CREATE TABLE hosts AS SELECT * FROM (VALUES
+                ('a', 'aws', 'h1', 'eu', INTERVAL 3 HOUR, TIMESTAMPTZ '2026-12-20 10:00:00+00', '{"cpu": 4, "os": "linux", "disks": [{"dev": "sda", "gb": 100}, {"dev": "sdb", "gb": 50}], "a/b": true}'::JSON),
+                ('b', 'gcp', 'h2', 'us', INTERVAL 1 DAY, TIMESTAMPTZ '2026-12-20 11:00:00+00', '{"cpu": 8, "gpu": "rtx"}'::JSON)
+               ) v(name, provider, hostname, region, uptime, ts_now, meta)"#,
+        )
+        .unwrap();
+    }
+    t.app.open(&path.to_string_lossy()).unwrap();
+    assert_eq!(t.sheet().cols.iter().find(|c| c.name == "meta").unwrap().ty, "JSON");
+    t.goto("meta");
+    // ( : one column per key, in order of first appearance; JSON strings shown without quotes
+    t.keys(&["("]);
+    assert_eq!(t.names()[6..], v(&["meta.cpu", "meta.os", "meta.disks", "meta.a/b", "meta.gpu"]));
+    assert_eq!(t.strs("meta.os"), v(&["linux", "NULL"]));
+    assert_eq!(t.strs("meta.cpu"), v(&["4", "8"]));
+    t.keys(&[]);
+    assert!(t.screen().contains("linux") && !t.screen().contains("\"linux\""), "{}", t.screen());
+    // a nested array of objects expands again, by position, then by key
+    t.goto("meta.disks");
+    t.keys(&["("]);
+    t.goto("meta.disks[1]");
+    t.keys(&["("]);
+    assert_eq!(t.strs("meta.disks[1].dev"), v(&["sda", "NULL"]));
+    assert_eq!(t.strs("meta.disks[2]")[0], "{\"dev\":\"sdb\",\"gb\":50}");
+    t.keys(&["U", "U", "U"]);
+    assert_eq!(t.names().last().unwrap(), "meta");
+    // zEnter: the cell as a sheet. An object: key/value rows
+    t.goto("meta");
+    t.keys(&["z", "Enter"]);
+    assert_eq!(t.sheet().name, "hosts[0].meta");
+    assert_eq!(t.strs("key"), v(&["cpu", "os", "disks", "a/b"]));
+    assert_eq!(t.strs("value")[1], "linux");
+    // an array: one row per element, which ( then expands
+    t.keys(&["j", "j", "l", "z", "Enter"]);
+    assert_eq!(t.strs("value"), v(&["{\"dev\":\"sda\",\"gb\":100}", "{\"dev\":\"sdb\",\"gb\":50}"]));
+    t.keys(&["("]);
+    assert_eq!(t.strs("value.gb"), v(&["100", "50"]));
+    // a scalar can't be opened
+    t.keys(&["z", "Enter"]);
+    assert!(t.app.status.contains("not a JSON object or array"), "{}", t.app.status);
+    // text holding JSON (e.g. from a CSV) expands too
+    let p = t.file("j.csv", "id,payload\n1,\"{\"\"k\"\": \"\"v\"\"}\"\n2,\"{\"\"k\"\": \"\"w\"\", \"\"n\"\": 2}\"\n");
+    t.app.open(&p).unwrap();
+    t.goto("payload");
+    t.keys(&["("]);
+    assert_eq!(t.strs("payload.k"), v(&["v", "w"]));
+    assert_eq!(t.strs("payload.n"), v(&["NULL", "2"]));
+}
+
+#[test]
+fn row_view_keeps_nested_values_openable() {
+    // A Grafana-like dashboard: read_json makes "templating" a STRUCT holding a list of structs.
+    let mut t = T::new("rowview");
+    let p = t.file(
+        "dash.json",
+        r#"{"title": "Nodes", "version": 3, "templating": {"list": [{"name": "server", "label": "Node", "options": []}, {"name": "interval", "label": "Interval", "options": [{"text": "1m"}, {"text": "5m"}]}]}, "raw": "{\"a\": 1}"}"#,
+    );
+    t.app.open(&p).unwrap();
+    assert!(t.sheet().cols.iter().find(|c| c.name == "templating").unwrap().ty.starts_with("STRUCT"));
+    // Enter: the row as column/value, values keep their type (as JSON)
+    t.keys(&["Enter"]);
+    assert_eq!(t.strs("column"), v(&["title", "version", "templating", "raw"]));
+    assert_eq!(t.strs("value")[..2], v(&["Nodes", "3"]), "plain values display as themselves");
+    // zEnter on the struct value: its keys; again on list: one row per element; ( expands them
+    t.keys(&["j", "j", "l", "z", "Enter"]);
+    assert_eq!(t.strs("key"), v(&["list"]));
+    t.keys(&["l", "z", "Enter"]);
+    assert_eq!(t.sheet().nrows, 2);
+    t.keys(&["("]);
+    assert_eq!(t.strs("value.name"), v(&["server", "interval"]));
+    assert_eq!(t.strs("value.label"), v(&["Node", "Interval"]));
+    // zEnter directly on the struct cell of the data sheet works too
+    t.keys(&["q", "q", "q"]);
+    assert_eq!(t.sheet().name, "dash");
+    t.goto("templating");
+    t.keys(&["z", "Enter"]);
+    assert_eq!(t.strs("key"), v(&["list"]));
+    // a text value holding JSON opens too (unwrapped once)
+    t.keys(&["q", "Enter", "gj", "l", "z", "Enter"]);
+    assert_eq!((t.strs("key"), t.strs("value")), (v(&["a"]), v(&["1"])));
 }

@@ -118,6 +118,8 @@ pub enum Kind {
     Date,
     Str,
     Struct,
+    /// DuckDB JSON values (objects, arrays or scalars).
+    Json,
     List,
     Other,
 }
@@ -125,7 +127,9 @@ pub enum Kind {
 impl Kind {
     pub fn of_sql(ty: &str) -> Kind {
         let t = ty.to_uppercase();
-        if t.starts_with("STRUCT") || t.starts_with("UNION") {
+        if t == "JSON" {
+            Kind::Json
+        } else if t.starts_with("STRUCT") || t.starts_with("UNION") {
             Kind::Struct
         } else if t.ends_with(']') || t.starts_with("LIST") {
             Kind::List
@@ -153,7 +157,7 @@ impl Kind {
             Kind::Float => "%",
             Kind::Currency => "$",
             Kind::Date => "@",
-            Kind::Struct => "{}",
+            Kind::Struct | Kind::Json => "{}",
             Kind::List => "[]",
             Kind::Str | Kind::Other => "",
         }
@@ -216,6 +220,16 @@ impl Column {
             Some(Cast::Currency) => Kind::Currency,
             Some(Cast::Date) => Kind::Date,
             Some(Cast::Str) => Kind::Str,
+        }
+    }
+
+    /// The value as text on screen: JSON strings without their quotes.
+    pub fn display(&self) -> String {
+        let e = self.expr();
+        if self.kind() == Kind::Json {
+            format!("CASE WHEN json_type({e}) = 'VARCHAR' THEN json_extract_string({e}, '$') ELSE CAST({e} AS VARCHAR) END")
+        } else {
+            format!("CAST({e} AS VARCHAR)")
         }
     }
 
@@ -312,7 +326,7 @@ pub struct Row {
 /// Rows `start..end` of the given columns, as display strings.
 pub fn fetch(c: &Connection, t: &str, view: bool, cols: &[&Column], start: u64, end: u64) -> duckdb::Result<Vec<Row>> {
     let mut sel = vec![q(SEL)];
-    sel.extend(cols.iter().map(|c| format!("CAST({} AS VARCHAR)", c.expr())));
+    sel.extend(cols.iter().map(|c| c.display()));
     // A view keeps the scan order of its tables (preserve_insertion_order), so LIMIT/OFFSET is stable.
     let (sql, a, b) = if view {
         (format!("SELECT {} FROM {} LIMIT ? OFFSET ?", sel.join(", "), q(t)), (end - start) as i64, start as i64)
