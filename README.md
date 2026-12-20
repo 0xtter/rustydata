@@ -143,7 +143,13 @@ flowchart LR
 - `src/loader.rs`: the `Loader` trait and the built-in loaders. A new format is one `Loader` impl in `registry()`;
   it returns the SQL DuckDB should read (a format DuckDB cannot read can create a table itself and return its name).
 - `src/engine.rs`: sheet tables, columns as SQL expressions, row fetching.
-- `src/app.rs`: commands, menu, drawing, background queries.
+- `src/app/`: the terminal app, one file per topic:
+  - `mod.rs`: the `App` state, main loop, key handling
+  - `commands.rs`: the command table (keys, names, help) and the menu; `exec.rs`: the dispatcher
+  - `sheet.rs`: a sheet (table, columns, cursor, row cache, layout); `draw.rs`: the screen and prompt
+  - `table_ops.rs`: background queries, new tables and views, undo
+  - `edit.rs`: cells, rows, columns, selection, JSON expand; `derive.rs`: frequency, dive, pivot, melt, join
+  - `sql.rs`: `X` and extensions; `files.rs`: open and save; `clipboard.rs`; `theme.rs`: colors and glyphs
 - `src/tests.rs`: end-to-end tests driving the app with keystrokes in a headless terminal.
 
 ## Tests

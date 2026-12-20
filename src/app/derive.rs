@@ -1,0 +1,360 @@
+//! Sheets made from the current sheet: frequency, dives, pivot, melt, join, functions.
+
+use super::*;
+
+impl<B: Backend> App<B> {
+    /// Sheet of DuckDB functions (of one extension, or all); Enter uses one on the sheet below.
+    pub fn open_functions(&mut self, ext: Option<&str>) -> Res<()> {
+        let parent = self.sheets.last().map(|s| s.id).unwrap_or(0);
+        let filter = ext.map(|e| format!(" AND extension_name = {}", lit(e))).unwrap_or_default();
+        let select = format!(
+            "SELECT function_name AS function, coalesce(extension_name, '') AS extension, function_type AS type, \
+               function_name || '(' || array_to_string(list_transform(range(coalesce(len(parameters), 0)), \
+                 lambda i: coalesce(parameters[i + 1], '?') || coalesce(' ' || parameter_types[i + 1], '')), ', ') || ')' AS signature, \
+               return_type AS returns, description, array_to_string(examples, '  ') AS examples, false AS {} \
+             FROM duckdb_functions() \
+             WHERE database_name = 'system' AND schema_name = 'main' \
+               AND function_type IN ('scalar', 'aggregate', 'macro', 'table', 'table_macro') \
+               AND NOT starts_with(function_name, '__'){filter} \
+             ORDER BY function_name, signature",
+            q(SEL)
+        );
+        let name = format!("{}_functions", ext.unwrap_or("all"));
+        self.push_new("listing functions", name, select, SheetKind::Functions { parent }, &[], vec![])?;
+        let s = self.shm();
+        s.cols[0].key = true;
+        if s.nrows == 0 {
+            self.msg("no functions found");
+        }
+        Ok(())
+    }
+
+    pub(super) fn freq(&mut self, keys: bool) -> Res<()> {
+        let s = self.sh();
+        let kcols: Vec<Column> = if keys {
+            s.vis().iter().filter(|&&i| s.cols[i].key).map(|&i| s.cols[i].clone()).collect()
+        } else {
+            vec![self.col()?]
+        };
+        if kcols.is_empty() {
+            return Err("no key columns".into());
+        }
+        let aggs: Vec<(String, String)> = s
+            .vis()
+            .iter()
+            .map(|&i| &s.cols[i])
+            .filter(|c| !kcols.iter().any(|k| k.name == c.name))
+            .flat_map(|c| c.aggs.iter().map(move |a| (format!("{a}_{}", c.name), agg_sql(a, &c.expr()).unwrap())))
+            .collect();
+        let mut names: Vec<String> = kcols.iter().map(|c| c.name.clone()).chain(["count", "percent", "histogram"].map(String::from)).collect();
+        names.extend(aggs.iter().map(|a| a.0.clone()));
+        dedupe(&mut names);
+        let k = kcols.len();
+        let mut sel: Vec<String> = kcols.iter().zip(&names).map(|(c, n)| format!("{} AS {}", c.expr(), q(n))).collect();
+        sel.push(format!("count(*) AS {}", q(&names[k])));
+        sel.push(format!("CAST(round(100.0 * count(*) / sum(count(*)) OVER (), 2) AS DOUBLE) AS {}", q(&names[k + 1])));
+        sel.push(format!("repeat({}, CAST(ceil(50.0 * count(*) / max(count(*)) OVER ()) AS INTEGER)) AS {}", lit(self.glyphs.hist), q(&names[k + 2])));
+        sel.extend(aggs.iter().zip(&names[k + 3..]).map(|((_, e), n)| format!("{e} AS {}", q(n))));
+        sel.push(format!("false AS {}", q(SEL)));
+        let groups: Vec<String> = (1..=k).map(|i| i.to_string()).collect();
+        let select = format!(
+            "SELECT {} FROM {} GROUP BY {g} ORDER BY {} DESC, {g}",
+            sel.join(", "),
+            s.table.q(),
+            q(&names[k]),
+            g = groups.join(", ")
+        );
+        let label: Vec<&str> = kcols.iter().map(|c| c.name.as_str()).collect();
+        let name = format!("{}_{}_freq", s.name, label.join("_"));
+        let kind = SheetKind::Freq { src: s.table.clone(), src_cols: s.cols.clone(), keys: kcols.iter().map(|c| c.expr()).collect(), names: names[..k].to_vec() };
+        self.push_new("counting", name, select, kind, &[], self.sh().history.clone())
+    }
+
+    /// `copy`: make a table instead of a view where the result would be a view.
+    pub(super) fn dive(&mut self, selected: bool, copy: bool) -> Res<()> {
+        let s = self.sh();
+        let (t, r) = (s.table.q(), s.cur_row);
+        if s.nrows == 0 {
+            return Err("no rows".into());
+        }
+        match &s.kind {
+            SheetKind::Freq { src, src_cols, keys, names } => {
+                let fsel: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{} AS __f{i}", q(n))).collect();
+                let cond: Vec<String> = keys.iter().enumerate().map(|(i, e)| format!("{e} IS NOT DISTINCT FROM f.__f{i}")).collect();
+                let which = if selected { q(SEL) } else { format!("rowid = {r}") };
+                let select = format!(
+                    "{} WHERE EXISTS (SELECT 1 FROM (SELECT {} FROM {t} WHERE {which}) f WHERE {}){}",
+                    copy_select(&src.name),
+                    fsel.join(", "),
+                    cond.join(" AND "),
+                    if copy { src.order() } else { "" }
+                );
+                let name = format!("{}_{}", s.name, if selected { "selected".into() } else { r.to_string() });
+                let (cols, history, src) = (src_cols.clone(), s.history.clone(), src.clone());
+                let kind = SheetKind::Data { source: None };
+                if copy {
+                    self.push_new("filtering", name, select, kind, &cols, history)
+                } else {
+                    // the view reads this frequency table too (its bins, or its selection)
+                    let freq = s.table.clone();
+                    self.push_view("filtering", name, select, kind, &cols, history, vec![src, freq])
+                }
+            }
+            SheetKind::Functions { parent } => {
+                let get = |c: &str| -> Res<String> {
+                    self.db.conn.query_row(&format!("SELECT {} FROM {t} WHERE rowid = {r}", q(c)), [], |x| x.get(0)).map_err(err)
+                };
+                let (f, ty) = (get("function")?, get("type")?);
+                let parent = *parent;
+                self.sheets.pop();
+                let p = self.sheets.iter().position(|s| s.id == parent).ok_or("the sheet the functions were opened from is closed")?;
+                let s = self.sheets.remove(p);
+                self.sheets.push(s);
+                let arg = self.col().map(|c| c.expr()).unwrap_or_default();
+                match ty.as_str() {
+                    "scalar" | "macro" => {
+                        let e = self.ask("new column = (SQL expression) ", &format!("{f}({arg})"))?;
+                        self.add_col_expr(e)
+                    }
+                    "aggregate" => {
+                        let sql = self.ask("SQL: ", &format!("SELECT {f}({arg}) FROM {}", self.t()))?;
+                        self.run_sql(&sql)
+                    }
+                    _ => {
+                        let sql = self.ask("SQL: ", &format!("FROM {f}()"))?;
+                        self.run_sql(&sql)
+                    }
+                }
+            }
+            SheetKind::Extensions => {
+                let which = if selected { q(SEL) } else { format!("rowid = {r}") };
+                let sql = format!("SELECT name, repository FROM {t} WHERE {which} ORDER BY rowid");
+                let picked: Vec<(String, String)> = {
+                    let mut st = self.db.conn.prepare(&sql).map_err(err)?;
+                    st.query_map([], |x| Ok((x.get(0)?, x.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
+                };
+                if picked.is_empty() {
+                    return Err("no extensions selected".into());
+                }
+                let mut loaded = vec![];
+                let mut failed = None;
+                for (name, repo) in &picked {
+                    match self.load_ext(name, Some(repo == "community")) {
+                        Ok(()) => loaded.push(name.clone()),
+                        Err(e) => {
+                            failed = Some(format!("{name}: {}", e.lines().next().unwrap_or("")));
+                            break;
+                        }
+                    }
+                }
+                // Rebuild the list so the installed/loaded columns are current.
+                self.sheets.pop();
+                self.open_extensions(Some(r))?;
+                match failed {
+                    Some(e) => Err(e),
+                    None => {
+                        self.msg(format!("loaded extension {}", loaded.join(", ")));
+                        Ok(())
+                    }
+                }
+            }
+            SheetKind::Catalog => {
+                let get = |c: &str| -> Res<String> {
+                    self.db.conn.query_row(&format!("SELECT {} FROM {t} WHERE rowid = {r}", q(c)), [], |x| x.get(0)).map_err(err)
+                };
+                let (db, schema, name) = (get("database")?, get("schema")?, get("name")?);
+                let rel = format!("{}.{}.{}", q(&db), q(&schema), q(&name));
+                self.open_rel(name.clone(), rel, RelKind::Data, self.sh().history.clone(), !copy)
+            }
+            SheetKind::Columns { parent } => {
+                let i: String = self.db.conn.query_row(&format!("SELECT \"#\" FROM {t} WHERE rowid = {r}"), [], |x| x.get(0)).map_err(err)?;
+                let i: usize = i.parse().map_err(err)?;
+                let parent = *parent;
+                let p = self.sheets.iter().position(|s| s.id == parent).ok_or("its sheet is closed")?;
+                self.sheets.pop();
+                let s = self.sheets.remove(p);
+                self.sheets.push(s);
+                let s = self.shm();
+                let pos = s.vis().iter().position(|&j| j == i).ok_or("that column is hidden")?;
+                s.cur_col = pos;
+                Ok(())
+            }
+            SheetKind::Sheets => {
+                let id: String = self.db.conn.query_row(&format!("SELECT id FROM {t} WHERE rowid = {r}"), [], |x| x.get(0)).map_err(err)?;
+                let id: u64 = id.parse().map_err(err)?;
+                self.sheets.pop();
+                let p = self.sheets.iter().position(|s| s.id == id).ok_or("that sheet is closed")?;
+                let s = self.sheets.remove(p);
+                self.sheets.push(s);
+                Ok(())
+            }
+            SheetKind::Data { .. } | SheetKind::Meta if copy => self.open_cell(),
+            SheetKind::Data { .. } | SheetKind::Meta => {
+                // Values as JSON, not text: nested ones (structs, lists, JSON) can then be opened
+                // with zEnter or expanded with (, and plain ones still display as themselves.
+                let cols: Vec<Column> = s.vis().iter().map(|&i| s.cols[i].clone()).collect();
+                if cols.is_empty() {
+                    return Err("no visible column".into());
+                }
+                let names: Vec<String> = cols.iter().map(|c| lit(&c.name)).collect();
+                let values: Vec<String> = cols.iter().map(|c| format!("to_json({})", c.expr())).collect();
+                let row = if s.table.view { format!("(SELECT * FROM {t} LIMIT 1 OFFSET {r})") } else { format!("(SELECT * FROM {t} WHERE rowid = {r})") };
+                let select = format!(
+                    "SELECT unnest([{}]) AS \"column\", unnest([{}]) AS value, false AS {} FROM {row}",
+                    names.join(", "),
+                    values.join(", "),
+                    q(SEL)
+                );
+                let name = format!("{}[{r}]", s.name);
+                let history = s.history.clone();
+                self.push_new("opening", name, select, SheetKind::Meta, &[], history)
+            }
+        }
+    }
+
+    pub(super) fn pivot(&mut self) -> Res<()> {
+        let s = self.sh();
+        let vis = s.vis();
+        let keys: Vec<&Column> = vis.iter().map(|&i| &s.cols[i]).filter(|c| c.key).collect();
+        let p = self.col()?;
+        if keys.is_empty() || p.key {
+            return Err("pivot needs key columns and the cursor on a non-key column".into());
+        }
+        let vals: Vec<&Column> = vis.iter().map(|&i| &s.cols[i]).filter(|c| !c.key && !c.aggs.is_empty() && c.name != p.name).collect();
+        let mut inner: Vec<String> = keys.iter().map(|c| c.aliased()).collect();
+        inner.push(p.aliased());
+        inner.extend(vals.iter().map(|c| c.aliased()));
+        let using: Vec<String> = if vals.is_empty() {
+            vec!["count(*)".into()]
+        } else {
+            vals.iter().flat_map(|c| c.aggs.iter().map(move |a| format!("{} AS {}", agg_sql(a, &q(&c.name)).unwrap(), q(&format!("{a}_{}", c.name))))).collect()
+        };
+        let knames: Vec<String> = keys.iter().map(|c| q(&c.name)).collect();
+        let select = format!(
+            "SELECT *, false AS {} FROM (PIVOT (SELECT {} FROM {}) ON {} USING {} GROUP BY {k}) ORDER BY {k}",
+            q(SEL),
+            inner.join(", "),
+            s.table.q(),
+            q(&p.name),
+            using.join(", "),
+            k = knames.join(", ")
+        );
+        let name = format!("{}_pivot_{}", s.name, p.name);
+        let kcols: Vec<Column> = keys.iter().map(|c| Column { src: Src::Base(c.name.clone()), cast: None, width: 0, aggs: vec![], ..(*c).clone() }).collect();
+        self.push_new("pivoting", name, select, SheetKind::Data { source: None }, &kcols, self.sh().history.clone())
+    }
+
+    pub(super) fn melt(&mut self) -> Res<()> {
+        let s = self.sh();
+        let vis = s.vis();
+        let keys: Vec<&Column> = vis.iter().map(|&i| &s.cols[i]).filter(|c| c.key).collect();
+        let vals: Vec<&Column> = vis.iter().map(|&i| &s.cols[i]).filter(|c| !c.key).collect();
+        if vals.is_empty() {
+            return Err("no non-key columns to melt".into());
+        }
+        let mut names: Vec<String> = keys.iter().map(|c| c.name.clone()).chain(["Variable".into(), "Value".into()]).collect();
+        dedupe(&mut names);
+        let k = keys.len();
+        let kpart: Vec<String> = keys.iter().zip(&names).map(|(c, n)| format!("{} AS {}, ", c.expr(), q(n))).collect();
+        let parts: Vec<String> = vals
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                format!(
+                    "SELECT {}{} AS {}, CAST({} AS VARCHAR) AS {}, rowid AS __r, {i} AS __c FROM {}",
+                    kpart.concat(),
+                    lit(&c.name),
+                    q(&names[k]),
+                    c.expr(),
+                    q(&names[k + 1]),
+                    s.table.q()
+                )
+            })
+            .collect();
+        let select = format!("SELECT * EXCLUDE (__r, __c), false AS {} FROM ({}) ORDER BY __r, __c", q(SEL), parts.join(" UNION ALL "));
+        let name = format!("{}_melted", s.name);
+        let kcols: Vec<Column> = names[..k].iter().zip(&keys).map(|(n, c)| Column { key: true, ..Column::base(n, &c.ty) }).collect();
+        self.push_new("melting", name, select, SheetKind::Data { source: None }, &kcols, self.sh().history.clone())
+    }
+
+    pub(super) fn join(&mut self) -> Res<()> {
+        let s = self.sh();
+        if !matches!(s.kind, SheetKind::Sheets) {
+            return Err("join works on the sheets sheet (S): select sheets, then &".into());
+        }
+        let ids: Vec<u64> = {
+            let sql = format!("SELECT id FROM {} WHERE {} ORDER BY rowid", s.table.q(), q(SEL));
+            let mut st = self.db.conn.prepare(&sql).map_err(err)?;
+            let ids: Vec<String> = st.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+            ids.iter().filter_map(|i| i.parse().ok()).collect()
+        };
+        let sheets: Vec<&Sheet> = ids.iter().filter_map(|id| self.sheets.iter().find(|s| s.id == *id)).collect();
+        if sheets.len() < 2 {
+            return Err("select at least two sheets".into());
+        }
+        if let Some(v) = sheets.iter().find(|s| s.table.view) {
+            return Err(format!("{} is a view: open it and press g\" to make a table copy first", v.name));
+        }
+        let how = self.ask("join type (inner outer full append): ", "inner")?;
+        let sheets: Vec<&Sheet> = ids.iter().filter_map(|id| self.sheets.iter().find(|s| s.id == *id)).collect();
+        let subs: Vec<String> = sheets
+            .iter()
+            .map(|s| {
+                let cols: Vec<String> = s.vis().iter().map(|&i| s.cols[i].aliased()).collect();
+                format!("(SELECT {}, rowid AS __r FROM {})", cols.join(", "), s.table.q())
+            })
+            .collect();
+        let vis_cols = |s: &Sheet| -> Vec<Column> { s.vis().iter().map(|&i| s.cols[i].clone()).collect() };
+        let name = sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join("+");
+        let select = if how == "append" {
+            let parts: Vec<String> = subs.iter().enumerate().map(|(i, sub)| format!("SELECT *, {i} AS __i FROM {sub}")).collect();
+            format!("SELECT * EXCLUDE (__i, __r), false AS {} FROM ({}) ORDER BY __i, __r", q(SEL), parts.join(" UNION ALL BY NAME "))
+        } else {
+            let jt = match how.as_str() {
+                "inner" => "JOIN",
+                "outer" => "LEFT JOIN",
+                "full" => "FULL JOIN",
+                _ => return Err(format!("unknown join type {how}")),
+            };
+            let keys: Vec<Vec<Column>> = sheets.iter().map(|s| vis_cols(s).into_iter().filter(|c| c.key).collect()).collect();
+            let nk = keys[0].len();
+            if nk == 0 || keys.iter().any(|k| k.len() != nk) {
+                return Err("every sheet needs the same number of key columns".into());
+            }
+            let mut names: Vec<String> = keys[0].iter().map(|c| c.name.clone()).collect();
+            let mut sel: Vec<String> = (0..nk)
+                .map(|j| {
+                    let all: Vec<String> = (0..sheets.len()).map(|i| format!("s{i}.{}", q(&keys[i][j].name))).collect();
+                    if how == "full" { format!("COALESCE({})", all.join(", ")) } else { all[0].clone() }
+                })
+                .collect();
+            for (i, s) in sheets.iter().enumerate() {
+                for c in vis_cols(s).into_iter().filter(|c| !c.key) {
+                    sel.push(format!("s{i}.{}", q(&c.name)));
+                    names.push(c.name);
+                }
+            }
+            dedupe(&mut names);
+            let sel: Vec<String> = sel.iter().zip(&names).map(|(e, n)| format!("{e} AS {}", q(n))).collect();
+            let mut from = format!("{} s0", subs[0]);
+            for (i, sub) in subs.iter().enumerate().skip(1) {
+                let on: Vec<String> = (0..nk).map(|j| format!("s0.{} = s{i}.{}", q(&keys[0][j].name), q(&keys[i][j].name))).collect();
+                from.push_str(&format!(" {jt} {sub} s{i} ON {}", on.join(" AND ")));
+            }
+            let order: Vec<String> = (0..sheets.len()).map(|i| format!("s{i}.__r NULLS LAST")).collect();
+            format!("SELECT {}, false AS {} FROM {from} ORDER BY {}", sel.join(", "), q(SEL), order.join(", "))
+        };
+        let kcols: Vec<Column> = if how == "append" {
+            vec![]
+        } else {
+            vis_cols(sheets[0]).into_iter().filter(|c| c.key).map(|c| Column { key: true, ..Column::base(&c.name, &c.ty) }).collect()
+        };
+        let mut history: Vec<String> = vec![];
+        for stmt in sheets.iter().flat_map(|s| s.history.iter()) {
+            if !history.contains(stmt) {
+                history.push(stmt.clone());
+            }
+        }
+        self.push_new("joining", name, select, SheetKind::Data { source: None }, &kcols, history)
+    }
+}

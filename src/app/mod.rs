@@ -1,0 +1,220 @@
+//! The terminal app: sheet stack, key commands, drawing.
+
+use crate::engine::*;
+use crate::loader::{self, Options, RelKind};
+use duckdb::Connection;
+use ratatui::backend::Backend;
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::layout::{Position, Rect};
+use ratatui::style::{Color, Style};
+use ratatui::Terminal;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use unicode_width::UnicodeWidthStr;
+
+mod clipboard; // system clipboard
+mod commands; // command table, menu
+mod derive; // new sheets from a sheet: frequency, dive, pivot, melt, join, functions
+mod draw; // screen drawing, prompt line, key names
+mod edit; // editing cells, rows and columns; selection; JSON expand
+mod exec; // the command dispatcher
+mod files; // opening and saving files
+mod sheet; // Sheet: rows cache, columns, layout
+mod sql; // X (run SQL), extensions
+mod table_ops; // background queries, creating tables and views, undo snapshots
+mod theme; // colors and drawing characters
+
+pub use commands::{categories, command_for, MenuAct, COMMANDS};
+pub use draw::keyname;
+pub use sheet::{Sheet, SheetKind, Undo};
+pub use theme::{Glyphs, ASCII, UNICODE};
+use commands::VIEW_OK;
+use draw::clean;
+// only the tests use these from outside their module
+#[cfg(test)]
+pub use {commands::MENU, draw::scroll_to_cursor, sql::split_sql};
+
+const UNDO_LIMIT: usize = 10;
+/// Published by DuckDB: every community extension with its downloads of the last week.
+const COMMUNITY_LIST: &str = "'https://community-extensions.duckdb.org/downloads-last-week.json'";
+const MAX_AUTO_WIDTH: u16 = 40;
+
+pub enum Ev {
+    Event(Event),
+    Timeout,
+    /// Scripted input exhausted (tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    End,
+}
+
+pub struct App<B: Backend> {
+    pub db: Db,
+    pub sheets: Vec<Sheet>,
+    pub term: Terminal<B>,
+    events: Box<dyn FnMut(Duration) -> Ev>,
+    pub status: String,
+    status_err: bool,
+    prefix: String,
+    search: Option<(String, bool)>,
+    /// Clipboard table and the statements that built it.
+    clip: Option<(Rc<Table>, Vec<String>)>,
+    next_id: u64,
+    pub opts: Options,
+    quit: bool,
+    busy: Option<String>,
+    /// (label, text, cursor byte offset in text)
+    pub(crate) prompt_line: Option<(String, String, usize)>,
+    /// Open menu: (category, item).
+    pub menu: Option<(usize, usize)>,
+    pub glyphs: &'static Glyphs,
+    /// Extensions with functions, for the Ext menu: (name, number of functions).
+    ext_list: Vec<(String, i64)>,
+    /// Last cell copied with zy (None inside: a NULL).
+    cell_clip: Option<Option<String>>,
+    /// Commands for the system clipboard (RUSTYDATA_COPY / RUSTYDATA_PASTE); None: detected.
+    pub clip_copy: Option<String>,
+    pub clip_paste: Option<String>,
+    /// Statements run outside any sheet (LOAD, SET, ATTACH...), replayed first in .sql scripts.
+    pub setup: Vec<String>,
+    /// Connection for background queries, kept so its session settings last.
+    worker: Option<Connection>,
+    /// Id of the sheet drawn last, to refresh a view when it comes back on top.
+    last_top: u64,
+    height: u16,
+    /// Keys typed while a background query ran, replayed afterwards.
+    pending: std::collections::VecDeque<Event>,
+}
+
+impl<B: Backend> App<B> {
+    pub fn new(db: Db, term: Terminal<B>, events: Box<dyn FnMut(Duration) -> Ev>, opts: Options) -> Self {
+        App {
+            db,
+            sheets: vec![],
+            term,
+            events,
+            status: String::new(),
+            status_err: false,
+            prefix: String::new(),
+            search: None,
+            clip: None,
+            next_id: 0,
+            opts,
+            quit: false,
+            busy: None,
+            prompt_line: None,
+            menu: None,
+            glyphs: &UNICODE,
+            ext_list: vec![],
+            cell_clip: None,
+            clip_copy: None,
+            clip_paste: None,
+            setup: vec![],
+            worker: None,
+            last_top: 0,
+            height: 24,
+            pending: Default::default(),
+        }
+    }
+
+    pub fn run(&mut self) {
+        while !self.quit && !self.sheets.is_empty() {
+            self.draw();
+            match self.next_event() {
+                Ev::Event(Event::Key(k)) if k.kind == KeyEventKind::Press => {
+                    if let Some(name) = keyname(&k) {
+                        if self.menu.is_some() {
+                            self.menu_key(&name);
+                        } else {
+                            self.key(&name);
+                        }
+                    }
+                }
+                Ev::End => break,
+                _ => {}
+            }
+        }
+    }
+
+    pub fn key(&mut self, key: &str) {
+        if key == "F10" || key == "Bksp" || self.menu_hotkey(key).is_some() {
+            self.prefix.clear();
+            self.refresh_ext_list();
+            self.menu = Some((self.menu_hotkey(key).unwrap_or(0), 0));
+            return;
+        }
+        // Prefixes: g, z, and gz (as in VisiData's gzy, gzp...).
+        if (self.prefix.is_empty() && (key == "g" || key == "z")) || (self.prefix == "g" && key == "z") {
+            self.prefix.push_str(key);
+            return;
+        }
+        let keys = format!("{}{key}", std::mem::take(&mut self.prefix));
+        if key == "Esc" || key == "^C" {
+            return;
+        }
+        match command_for(&keys) {
+            Some(cmd) => self.run_cmd(cmd),
+            None => self.error(format!("no command on {keys}")),
+        }
+    }
+
+    fn run_cmd(&mut self, cmd: &str) {
+        self.status.clear();
+        self.status_err = false;
+        if let Err(e) = self.exec(cmd) {
+            self.error(e);
+        }
+    }
+
+    fn next_event(&mut self) -> Ev {
+        match self.pending.pop_front() {
+            Some(e) => Ev::Event(e),
+            None => (self.events)(Duration::from_secs(3600)),
+        }
+    }
+
+    fn msg(&mut self, s: impl Into<String>) {
+        self.status = s.into();
+        self.status_err = false;
+    }
+
+    fn error(&mut self, s: impl Into<String>) {
+        self.status = s.into().replace('\n', " ");
+        self.status_err = true;
+    }
+
+    fn sh(&self) -> &Sheet {
+        self.sheets.last().expect("no sheet")
+    }
+
+    fn shm(&mut self) -> &mut Sheet {
+        self.sheets.last_mut().expect("no sheet")
+    }
+
+    fn t(&self) -> String {
+        self.sh().table.q()
+    }
+
+    /// Index in `cols` of the cursor column.
+    fn ci(&self) -> Res<usize> {
+        self.sh().vis().get(self.sh().cur_col).copied().ok_or_else(|| "no visible column".to_string())
+    }
+
+    fn col(&self) -> Res<Column> {
+        Ok(self.sh().cols[self.ci()?].clone())
+    }
+
+    fn body(&self) -> u64 {
+        // menu bar, header, status line
+        self.height.saturating_sub(3).max(1) as u64
+    }
+
+
+    fn ask(&mut self, label: &str, init: &str) -> Res<String> {
+        self.prompt(label, init).ok_or_else(|| "cancelled".to_string())
+    }
+
+    fn ask_num(&mut self, label: &str) -> Res<u64> {
+        let v = self.ask(label, "")?;
+        v.trim().parse().map_err(|_| format!("not a number: {v}"))
+    }
+}
