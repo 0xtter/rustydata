@@ -1,0 +1,125 @@
+# rustydata
+
+A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
+
+    nix-shell                      # on NixOS: gives the C++ compiler the bundled DuckDB needs
+    cargo build --release
+    target/release/rustydata data.csv other.parquet 'logs/*.jsonl.gz' db.duckdb
+    cat data.csv | target/release/rustydata
+    target/release/rustydata --ascii data.csv     # plain ASCII drawing characters
+
+- **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
+- **Keys** follow VisiData: `hjkl`, `[` `]` sort, `F` frequency, `s/t/u` select, `"` open selection,
+  `e` edit, `Enter` dive, `^S` save, `q` quit...
+- **SQL instead of Python**: `=` (new column) and `z|` (select where) take DuckDB SQL expressions.
+- **See the SQL**: `Q` lists the DuckDB statements behind the current sheet; saving with `^S` to a
+  `.sql` file writes them as a script that replays in any DuckDB.
+- **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
+  other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
+- **Multiline**: `v` toggles rows that grow to show whole cell contents.
+
+## Views or copies
+
+Sheets opened from another sheet are **DuckDB views** by default: no data is copied.
+
+| Opens | View (default) | Table copy |
+|---|---|---|
+| selected rows | `"` | `z"` |
+| a frequency bin | `Enter` (`g Enter` for all selected bins) | `zEnter` |
+| a table of a `.duckdb`/`.sqlite` file | `Enter`, or opening a one-table file | `zEnter` |
+| the whole sheet | | `g"` |
+
+- A view costs no disk space: on a 10M-row file, a view of 5M rows adds 0 MB, a copy adds 55 MB.
+- A view shows its source's current data: `"` follows the source's selection (refreshed when you
+  come back to it).
+- A view can't hold a selection, an edit or a new row order. The first command that needs one
+  (`s`, `e`, `[`, `d`...) turns the view into a table, and `U` goes back to the view.
+- Files that are not tables already (csv, json...) are always loaded into a table. A view over
+  them would re-read the file on every scroll.
+
+## DuckDB extensions
+
+Any core or [community](https://duckdb.org/community_extensions/list_of_extensions) extension works.
+Its functions can then be used in `=` columns, `z|` conditions and `X` queries.
+
+    target/release/rustydata -x netquack logs.csv      # load at start (repeatable)
+
+- Inside the app: `zX` then the name (`INSTALL` + `LOAD`, core first, then community).
+- Always loaded: put the statements in `~/.config/rustydata/init.sql`, for example
+  `INSTALL netquack FROM community; LOAD netquack;`, or `SET` settings an extension needs.
+- Example with netquack: `=` then `extract_domain(url)` adds a domain column; `F` on it counts domains.
+- An extension must be published for the DuckDB version built in (2.0.1). `geoip_rs` has no build
+  for it yet (DuckDB's server answers 404), so it can't load until its author publishes one.
+- **Colors** are the 16 ANSI colors only, so your terminal theme (Catppuccin, Gruvbox...) applies as is.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Input
+        F["files: csv, tsv, json/jsonl,<br/>parquet, xlsx, .gz, globs, URLs"]
+        D["databases: .duckdb, .sqlite"]
+        P["stdin"]
+    end
+
+    L["loader.rs<br/>picks a loader by extension or -f<br/>returns SQL only: read_csv(...), read_json(...),<br/>ATTACH ... READ_ONLY"]
+
+    subgraph DuckDB["DuckDB working database (temporary file on disk)"]
+        T1[("t1: loaded table<br/>rowid = display order<br/>+ hidden selection column")]
+        T2[("t2: sorted / filtered /<br/>deleted / pasted copy")]
+        T3[("t3: frequency, pivot,<br/>melt, join, describe")]
+        V1[["v4: view<br/>selected rows, a frequency bin,<br/>an attached table (no copy)"]]
+        E["extensions: LOAD netquack...<br/>(-x, zX, init.sql)"]
+    end
+
+    subgraph App["app.rs (terminal UI)"]
+        S["sheet stack<br/>columns = SQL expressions<br/>(types, computed, expanded)"]
+        K["keys and menu"]
+        W["worker thread<br/>long queries with progress, ^C cancels"]
+        V["screen<br/>fetches only visible rows:<br/>WHERE rowid BETWEEN top AND bottom"]
+    end
+
+    O["^S: COPY TO csv, tsv, json, parquet, xlsx, duckdb<br/>or the .sql script of the sheet"]
+
+    F --> L
+    D --> L
+    P --> L
+    L -- "CREATE TABLE t1 AS SELECT ... FROM reader" --> T1
+    K --> S
+    S -- "sort, delete, paste:<br/>CREATE TABLE t2 AS ... ORDER BY" --> W
+    S -- "F, W, M, &, I" --> W
+    W --> T2
+    W --> T3
+    S -- "select, edit:<br/>UPDATE in place" --> T1
+    S -- "open selection, dive:<br/>CREATE VIEW" --> V1
+    V1 -. "reads" .-> T1
+    V1 -- "first edit, select or sort:<br/>becomes a table" --> T2
+    E -. "functions usable in = / z| / X" .-> S
+    T1 --> V
+    T2 --> V
+    T3 --> V
+    V1 -- "LIMIT / OFFSET" --> V
+    V --> S
+    S --> O
+```
+
+- Nothing is parsed in Rust: DuckDB's readers do the loading, so every format DuckDB reads works the same way.
+- Each sheet is a DuckDB table whose `rowid` runs 0..n-1 in display order. Scrolling anywhere in a
+  100M-row table only reads the rows on screen.
+- Operations that reorder or remove rows build a new table; selections and cell edits are `UPDATE`s.
+  Undo keeps the previous table (up to 10 steps), so a step costs disk space, not time.
+- Column types (`#` `%` `$` `@` `~`) and `=` columns are SQL expressions over the table, not copies of the data.
+- The working database is a temporary file, so data larger than memory spills to disk. It is deleted on exit.
+
+## Code
+
+- `src/loader.rs`: the `Loader` trait and the built-in loaders. A new format is one `Loader` impl in `registry()`;
+  it returns the SQL DuckDB should read (a format DuckDB cannot read can create a table itself and return its name).
+- `src/engine.rs`: sheet tables, columns as SQL expressions, row fetching.
+- `src/app.rs`: commands, menu, drawing, background queries.
+- `src/tests.rs`: end-to-end tests driving the app with keystrokes in a headless terminal.
+
+## Tests
+
+    cargo test --release
+    RD_BENCH=big.csv cargo test --release bench -- --ignored --nocapture

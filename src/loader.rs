@@ -1,0 +1,213 @@
+//! Loaders turn a path into SQL relations that DuckDB can read.
+//!
+//! A loader never parses data itself: it returns the SQL for a DuckDB reader
+//! (`read_csv(...)`, `read_json(...)`, an attached database table, ...), and the
+//! engine materializes it into a sheet. To add a format, implement [`Loader`]
+//! and add it to [`registry`]. A loader for a format DuckDB cannot read can
+//! create a table itself in `open` and return its name as the relation.
+
+use crate::engine::{lit, q};
+use duckdb::Connection;
+use std::cell::Cell;
+
+#[derive(Default, Clone, Debug)]
+pub struct Options {
+    /// Force a loader by name (`-f csv`), instead of guessing from the extension.
+    pub filetype: Option<String>,
+    pub delimiter: Option<String>,
+    pub header: Option<bool>,
+    /// Raw extra DuckDB reader arguments, e.g. `all_varchar=true, sample_size=-1`.
+    pub reader_opts: Option<String>,
+}
+
+pub enum RelKind {
+    /// Rows of data: opened as a regular sheet.
+    Data,
+    /// A list of tables (columns `database`, `schema`, `name`): Enter opens one.
+    Catalog,
+}
+
+pub struct Relation {
+    pub title: String,
+    /// A SQL relation usable after FROM: a table function call, a table name or `(SELECT ...)`.
+    pub sql: String,
+    pub kind: RelKind,
+    /// Statements to run before `sql` (e.g. ATTACH), kept for the SQL history.
+    pub setup: Vec<String>,
+    /// Open as a view instead of copying the data (the relation is already a table).
+    pub lazy: bool,
+}
+
+pub trait Loader {
+    /// Filetype name, used by `-f`.
+    fn name(&self) -> &'static str;
+    /// Lowercase extensions (without dot) this loader handles.
+    fn extensions(&self) -> &'static [&'static str];
+    fn open(&self, conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relation>, String>;
+}
+
+/// A DuckDB table function reader such as `read_csv` or `read_parquet`.
+struct Reader {
+    name: &'static str,
+    exts: &'static [&'static str],
+    func: &'static str,
+    /// Builds the extra named arguments from the options.
+    args: fn(&Options) -> Vec<String>,
+}
+
+fn no_args(_: &Options) -> Vec<String> {
+    vec![]
+}
+
+fn csv_args(o: &Options) -> Vec<String> {
+    let mut a = vec![];
+    if let Some(d) = &o.delimiter {
+        a.push(format!("delim = {}", lit(&unescape(d))));
+    }
+    if let Some(h) = o.header {
+        a.push(format!("header = {h}"));
+    }
+    a
+}
+
+fn tsv_args(o: &Options) -> Vec<String> {
+    let mut a = csv_args(o);
+    if o.delimiter.is_none() {
+        a.push("delim = '\t'".into());
+    }
+    a
+}
+
+/// `\t` typed on a command line means a tab.
+fn unescape(s: &str) -> String {
+    s.replace("\\t", "\t")
+}
+
+impl Loader for Reader {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        self.exts
+    }
+    fn open(&self, _: &Connection, path: &str, opts: &Options) -> Result<Vec<Relation>, String> {
+        let mut args = vec![lit(path)];
+        args.extend((self.args)(opts));
+        if let Some(r) = &opts.reader_opts {
+            args.push(r.clone());
+        }
+        Ok(vec![Relation { title: title_of(path), sql: format!("{}({})", self.func, args.join(", ")), kind: RelKind::Data, setup: vec![], lazy: false }])
+    }
+}
+
+/// A database file attached read-only (DuckDB natively, SQLite through DuckDB's extension).
+struct Attach {
+    name: &'static str,
+    exts: &'static [&'static str],
+    /// `TYPE` given to ATTACH, None for a DuckDB file.
+    ty: Option<&'static str>,
+}
+
+thread_local! {
+    static ATTACH_N: Cell<u32> = const { Cell::new(0) };
+}
+
+impl Loader for Attach {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        self.exts
+    }
+    fn open(&self, conn: &Connection, path: &str, _: &Options) -> Result<Vec<Relation>, String> {
+        let n = ATTACH_N.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        });
+        let alias = format!("src{n}");
+        let ty = self.ty.map(|t| format!(", TYPE {t}")).unwrap_or_default();
+        let attach = format!("ATTACH {} AS {} (READ_ONLY{ty});", lit(path), q(&alias));
+        conn.execute_batch(&attach).map_err(|e| e.to_string())?;
+        let list = format!(
+            "(SELECT database_name AS database, schema_name AS schema, table_name AS name, 'table' AS type, \
+               estimated_size AS rows, column_count AS columns FROM duckdb_tables() WHERE database_name = {a} \
+             UNION ALL SELECT database_name, schema_name, view_name, 'view', NULL, NULL FROM duckdb_views() \
+               WHERE database_name = {a} AND NOT internal ORDER BY 1, 2, 3)",
+            a = lit(&alias)
+        );
+        let names: Vec<(String, String)> = conn
+            .prepare(&format!("SELECT schema, name FROM {list}"))
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(|e| e.to_string())?;
+        Ok(vec![if let [(schema, name)] = names.as_slice() {
+            Relation { title: name.clone(), sql: format!("{}.{}.{}", q(&alias), q(schema), q(name)), kind: RelKind::Data, setup: vec![attach.clone()], lazy: true }
+        } else {
+            Relation { title: title_of(path), sql: list, kind: RelKind::Catalog, setup: vec![attach], lazy: false }
+        }])
+    }
+}
+
+pub fn registry() -> Vec<Box<dyn Loader>> {
+    vec![
+        Box::new(Reader { name: "csv", exts: &["csv", "txt"], func: "read_csv", args: csv_args }),
+        Box::new(Reader { name: "tsv", exts: &["tsv", "tab"], func: "read_csv", args: tsv_args }),
+        Box::new(Reader { name: "json", exts: &["json", "jsonl", "ndjson"], func: "read_json", args: no_args }),
+        Box::new(Reader { name: "parquet", exts: &["parquet", "pq"], func: "read_parquet", args: no_args }),
+        Box::new(Reader { name: "xlsx", exts: &["xlsx"], func: "read_xlsx", args: no_args }),
+        Box::new(Attach { name: "duckdb", exts: &["duckdb", "ddb", "db"], ty: None }),
+        Box::new(Attach { name: "sqlite", exts: &["sqlite", "sqlite3"], ty: Some("sqlite") }),
+    ]
+}
+
+/// Extension used to pick a loader: lowercase, compression suffix removed.
+pub fn extension(path: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let file = ["gz", "zst"].iter().fold(file, |f, c| f.strip_suffix(&format!(".{c}")).map(str::to_string).unwrap_or(f));
+    file.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default()
+}
+
+pub fn open(conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relation>, String> {
+    let path = if path == "-" { "/dev/stdin" } else { path };
+    let loaders = registry();
+    let loader = match &opts.filetype {
+        Some(ft) => loaders.iter().find(|l| l.name() == ft).ok_or_else(|| {
+            let names: Vec<_> = loaders.iter().map(|l| l.name()).collect();
+            format!("unknown filetype {ft} (known: {})", names.join(", "))
+        })?,
+        None => {
+            let ext = extension(path);
+            // Unknown extensions go to the CSV reader, whose sniffer also handles plain text.
+            loaders.iter().find(|l| l.extensions().contains(&ext.as_str())).unwrap_or(&loaders[0])
+        }
+    };
+    loader.open(conn, path, opts)
+}
+
+fn title_of(path: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.split('.').next().filter(|s| !s.is_empty()).unwrap_or(file).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_strips_compression() {
+        assert_eq!(extension("a/b/Data.CSV.gz"), "csv");
+        assert_eq!(extension("x.jsonl"), "jsonl");
+        assert_eq!(extension("noext"), "");
+        assert_eq!(title_of("/tmp/sales.2024.csv"), "sales");
+    }
+
+    #[test]
+    fn csv_options_become_reader_args() {
+        let c = Connection::open_in_memory().unwrap();
+        let o = Options { delimiter: Some("\\t".into()), header: Some(false), reader_opts: Some("all_varchar=true".into()), ..Default::default() };
+        let r = open(&c, "it's.csv", &o).unwrap();
+        assert_eq!(r[0].sql, "read_csv('it''s.csv', delim = '\t', header = false, all_varchar=true)");
+        let r = open(&c, "x.tsv", &Options::default()).unwrap();
+        assert_eq!(r[0].sql, "read_csv('x.tsv', delim = '\t')");
+        assert!(open(&c, "x", &Options { filetype: Some("nope".into()), ..Default::default() }).is_err());
+    }
+}

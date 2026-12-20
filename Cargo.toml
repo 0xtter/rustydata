@@ -1,0 +1,17 @@
+[package]
+name = "rustydata"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+duckdb = { version = "1.20001.0", features = ["bundled"] }
+ratatui = "0.30.2"
+regex = "1.13.2"
+unicode-width = "0.2.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+[profile.dev.package.libduckdb-sys]
+opt-level = 3

@@ -1,0 +1,880 @@
+//! End-to-end tests: scripted keystrokes against a headless terminal.
+
+use crate::app::{App, Ev, COMMANDS};
+use crate::engine::{self, Db};
+use crate::loader::Options;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Terminal;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+struct T {
+    app: App<TestBackend>,
+    input: Rc<RefCell<VecDeque<Event>>>,
+    dir: PathBuf,
+}
+
+fn tmpdir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("rustydata-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+const CSV: &str = "name,city,amount,price\n\
+alice,Paris,10,$1,200.50\n\
+bob,Lyon,3,$5.00\n\
+carol,Paris,7,$12.25\n\
+dave,,7,$3.00\n\
+eve,Lyon,1,$0.75\n";
+
+impl T {
+    fn new(name: &str) -> T {
+        let input: Rc<RefCell<VecDeque<Event>>> = Rc::default();
+        let i = input.clone();
+        let events = Box::new(move |_| i.borrow_mut().pop_front().map(Ev::Event).unwrap_or(Ev::End));
+        let term = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        let app = App::new(Db::open(None).unwrap(), term, events, Options::default());
+        T { app, input, dir: tmpdir(name) }
+    }
+
+    fn file(&self, name: &str, content: &str) -> String {
+        let p = self.dir.join(name);
+        std::fs::write(&p, content).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+
+    fn with_csv(name: &str) -> T {
+        let mut t = T::new(name);
+        // Quotes so that "$1,200.50" stays one field.
+        let csv = CSV.replace("$1,200.50", "\"$1,200.50\"");
+        let p = t.file("people.csv", &csv);
+        t.app.open(&p).unwrap();
+        t
+    }
+
+    /// Feeds tokens: `Enter`, `Esc`, `^X`, `Up`... are keys, anything else is typed.
+    fn keys(&mut self, tokens: &[&str]) {
+        for tok in tokens {
+            let named = match *tok {
+                "Enter" => Some(KeyCode::Enter),
+                "Esc" => Some(KeyCode::Esc),
+                "Up" => Some(KeyCode::Up),
+                "Down" => Some(KeyCode::Down),
+                "Left" => Some(KeyCode::Left),
+                "Right" => Some(KeyCode::Right),
+                "Bksp" => Some(KeyCode::Backspace),
+                "F10" => Some(KeyCode::F(10)),
+                _ => None,
+            };
+            let mut q = self.input.borrow_mut();
+            if let Some(code) = named {
+                q.push_back(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+            } else if let Some(c) = tok.strip_prefix("M-") {
+                q.push_back(Event::Key(KeyEvent::new(KeyCode::Char(c.chars().next().unwrap()), KeyModifiers::ALT)));
+            } else if tok.len() == 2 && tok.starts_with('^') {
+                let c = tok.chars().nth(1).unwrap().to_ascii_lowercase();
+                q.push_back(Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)));
+            } else {
+                for c in tok.chars() {
+                    q.push_back(Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)));
+                }
+            }
+        }
+        drop(self.input.borrow_mut());
+        self.app.run();
+        self.app.draw();
+    }
+
+    fn sheet(&self) -> &crate::app::Sheet {
+        self.app.sheets.last().unwrap()
+    }
+
+    /// Display values of a column of the top sheet, in row order.
+    fn col(&self, name: &str) -> Vec<Option<String>> {
+        let s = self.sheet();
+        let c = s.cols.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no column {name}"));
+        let sql = format!("SELECT CAST({} AS VARCHAR) FROM {}{}", c.expr(), s.table.q(), s.table.order());
+        let mut st = self.app.db.conn.prepare(&sql).unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    fn strs(&self, name: &str) -> Vec<String> {
+        self.col(name).into_iter().map(|v| v.unwrap_or_else(|| "NULL".into())).collect()
+    }
+
+    fn names(&self) -> Vec<String> {
+        let s = self.sheet();
+        s.vis().iter().map(|&i| s.cols[i].name.clone()).collect()
+    }
+
+    fn screen(&self) -> String {
+        let buf = self.app.term.backend().buffer();
+        (0..buf.area.height).map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n").collect()
+    }
+
+    /// Moves the cursor to the column named `name`.
+    fn goto(&mut self, name: &str) {
+        let s = self.app.sheets.last_mut().unwrap();
+        s.cur_col = s.vis().iter().position(|&i| s.cols[i].name == name).unwrap();
+    }
+
+}
+
+impl Drop for T {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn v(xs: &[&str]) -> Vec<String> {
+    xs.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn loads_and_draws() {
+    let mut t = T::with_csv("draw");
+    t.keys(&[]);
+    let s = t.screen();
+    assert!(s.contains("name"), "{s}");
+    assert!(s.contains("alice"), "{s}");
+    assert!(s.contains(" people "), "{s}");
+    assert!(s.lines().next().unwrap().contains("File"), "menu bar on top: {s}");
+    assert!(s.contains("1/5 rows"), "{s}");
+    assert_eq!(t.sheet().nrows, 5);
+    // amount is detected as an integer column: right aligned, '#' marker.
+    assert!(s.contains("amount#"), "{s}");
+    // empty csv field is NULL
+    assert_eq!(t.col("city")[3], None);
+    assert!(s.contains('∅'));
+}
+
+#[test]
+fn navigation() {
+    let mut t = T::with_csv("nav");
+    t.keys(&["j", "j", "l"]);
+    assert_eq!((t.sheet().cur_row, t.sheet().cur_col), (2, 1));
+    t.keys(&["gj", "gl"]);
+    assert_eq!((t.sheet().cur_row, t.sheet().cur_col), (4, 3));
+    t.keys(&["j", "l"]);
+    assert_eq!((t.sheet().cur_row, t.sheet().cur_col), (4, 3), "clamped");
+    t.keys(&["gk", "gh"]);
+    assert_eq!((t.sheet().cur_row, t.sheet().cur_col), (0, 0));
+    t.keys(&["zr", "3", "Enter"]);
+    assert_eq!(t.sheet().cur_row, 3);
+    t.keys(&["c", "PRI", "Enter"]);
+    assert_eq!(t.names()[t.sheet().cur_col], "price");
+    t.keys(&["zc", "1", "Enter"]);
+    assert_eq!(t.sheet().cur_col, 1);
+}
+
+#[test]
+fn sort_and_undo() {
+    let mut t = T::with_csv("sort");
+    t.goto("amount");
+    t.keys(&["]"]);
+    assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
+    // stable: carol before dave as in the file
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "dave", "bob", "eve"]));
+    t.goto("city");
+    t.keys(&["["]);
+    // NULLs last
+    assert_eq!(t.strs("city"), v(&["Lyon", "Lyon", "Paris", "Paris", "NULL"]));
+    t.keys(&["U"]);
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "dave", "bob", "eve"]));
+    t.keys(&["U"]);
+    assert_eq!(t.strs("name"), v(&["alice", "bob", "carol", "dave", "eve"]));
+    // two-level sort: city asc then amount desc
+    t.goto("city");
+    t.keys(&["["]);
+    t.goto("amount");
+    t.keys(&["z]"]);
+    assert_eq!(t.strs("name"), v(&["bob", "eve", "alice", "carol", "dave"]));
+}
+
+#[test]
+fn selection() {
+    let mut t = T::with_csv("sel");
+    t.goto("city");
+    t.keys(&["|", "paris", "Enter"]);
+    assert_eq!(t.sheet().nsel, 2);
+    t.keys(&["\\", "^pa", "Enter"]);
+    // regex "^pa" unselects both Paris rows
+    assert_eq!(t.sheet().nsel, 0);
+    t.keys(&["s", "s"]);
+    assert_eq!((t.sheet().nsel, t.sheet().cur_row), (2, 2));
+    t.keys(&["u"]);
+    assert_eq!(t.sheet().nsel, 2);
+    t.keys(&["gt"]);
+    assert_eq!(t.sheet().nsel, 3);
+    t.keys(&["gu", "gs"]);
+    assert_eq!(t.sheet().nsel, 5);
+    t.keys(&["gu", "z|", "amount > 5", "Enter"]);
+    assert_eq!(t.sheet().nsel, 3);
+    t.keys(&["\""]);
+    assert_eq!(t.sheet().name, "people_selected");
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "dave"]));
+    assert_eq!(t.sheet().nsel, 0, "new sheet starts unselected");
+    t.keys(&["q"]);
+    // select-equal on amount=7 (row 2)
+    t.keys(&["gu", "gk", "j", "j"]);
+    t.goto("amount");
+    t.keys(&[","]);
+    assert_eq!(t.sheet().nsel, 2);
+    // next/prev selected
+    t.keys(&["gk", "}"]);
+    assert_eq!(t.sheet().cur_row, 2);
+    t.keys(&["}"]);
+    assert_eq!(t.sheet().cur_row, 3);
+    t.keys(&["}"]);
+    assert_eq!(t.sheet().cur_row, 2, "wraps");
+    t.keys(&["{"]);
+    assert_eq!(t.sheet().cur_row, 3, "backwards wraps");
+}
+
+#[test]
+fn search_and_value_jumps() {
+    let mut t = T::with_csv("search");
+    t.goto("city");
+    t.keys(&["/", "lyon", "Enter"]);
+    assert_eq!(t.sheet().cur_row, 1);
+    t.keys(&["n"]);
+    assert_eq!(t.sheet().cur_row, 4);
+    t.keys(&["n"]);
+    assert_eq!(t.sheet().cur_row, 1, "wraps around");
+    t.keys(&["N"]);
+    assert_eq!(t.sheet().cur_row, 4);
+    t.keys(&["g/", "carol", "Enter"]);
+    assert_eq!(t.sheet().cur_row, 2);
+    t.keys(&["/", "nomatch", "Enter"]);
+    assert_eq!(t.app.status, "no match");
+    t.goto("amount");
+    t.keys(&["gk", ">", ">"]);
+    // 10, 3, 7, 7, 1: next different from 3 is 7 at row 2
+    assert_eq!(t.sheet().cur_row, 2);
+    t.keys(&[">"]);
+    assert_eq!(t.sheet().cur_row, 4, "skips the second 7");
+    t.keys(&["<"]);
+    assert_eq!(t.sheet().cur_row, 3);
+}
+
+#[test]
+fn frequency_and_dive() {
+    let mut t = T::with_csv("freq");
+    t.goto("city");
+    t.keys(&["F"]);
+    let s = t.sheet();
+    assert_eq!(s.name, "people_city_freq");
+    assert_eq!(t.names(), v(&["city", "count", "percent", "histogram"]));
+    assert_eq!(t.strs("city"), v(&["Lyon", "Paris", "NULL"]));
+    assert_eq!(t.strs("count"), v(&["2", "2", "1"]));
+    assert_eq!(t.strs("percent"), v(&["40.0", "40.0", "20.0"]));
+    assert_eq!(t.col("histogram")[0].as_deref().unwrap().chars().count(), 50);
+    t.keys(&["j", "j", "Enter"]);
+    assert_eq!(t.strs("name"), v(&["dave"]), "dive into the NULL bin: {} {:?} {}", t.sheet().name, t.names(), t.app.status);
+    t.keys(&["q", "gk", "s", "s", "g", "Enter"]);
+    assert_eq!(t.strs("name"), v(&["alice", "bob", "carol", "eve"]));
+    t.keys(&["q", "q"]);
+    // aggregators show in the frequency table; gF on keys
+    t.goto("amount");
+    t.keys(&["+", "sum", "Enter"]);
+    t.goto("city");
+    t.keys(&["!", "gF"]);
+    assert_eq!(t.strs("sum_amount"), v(&["4", "17", "7"]));
+}
+
+#[test]
+fn edit_delete_paste() {
+    let mut t = T::with_csv("edit");
+    t.goto("amount");
+    t.keys(&["e", "^u", "42", "Enter"]);
+    assert_eq!(t.strs("amount")[0], "42");
+    t.keys(&["e", "^u", "oops", "Enter"]);
+    assert!(t.app.status.contains("Conversion"), "{}", t.app.status);
+    t.keys(&["U"]);
+    assert_eq!(t.strs("amount")[0], "10");
+    t.keys(&["e", "^u", "Enter"]);
+    assert_eq!(t.col("amount")[0], None, "empty number is NULL");
+    t.keys(&["U"]);
+    // delete bob, paste after carol
+    t.keys(&["j", "d"]);
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "dave", "eve"]));
+    assert_eq!(t.app.status, "deleted 1 rows");
+    t.keys(&["p"]);
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "bob", "dave", "eve"]), "{}", t.app.status);
+    assert_eq!(t.sheet().cur_row, 2);
+    t.keys(&["gk", "P"]);
+    assert_eq!(t.strs("name"), v(&["bob", "alice", "carol", "bob", "dave", "eve"]));
+    t.keys(&["a"]);
+    assert_eq!(t.col("name")[1], None);
+    assert_eq!(t.sheet().nrows, 7);
+    t.keys(&["ga", "2", "Enter"]);
+    assert_eq!(t.sheet().nrows, 9);
+    // set selected rows' city
+    t.keys(&["gu"]);
+    t.goto("name");
+    t.keys(&["|", "^bob$", "Enter"]);
+    t.goto("city");
+    t.keys(&["ge", "Nice", "Enter"]);
+    assert_eq!(t.strs("city").iter().filter(|c| *c == "Nice").count(), 2);
+    t.keys(&["gd"]);
+    assert_eq!(t.sheet().nrows, 7);
+    assert!(!t.strs("name").contains(&"bob".to_string()));
+    // rowids stay 0..n-1 after all of this
+    let s = t.sheet();
+    let (n, max): (i64, i64) =
+        t.app.db.conn.query_row(&format!("SELECT count(*), max(rowid) FROM {}", s.table.q()), [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!((n, max), (7, 6));
+}
+
+#[test]
+fn columns_types_and_expressions() {
+    let mut t = T::with_csv("cols");
+    t.goto("price");
+    t.keys(&["$"]);
+    assert_eq!(t.strs("price"), v(&["1200.5", "5.0", "12.25", "3.0", "0.75"]));
+    t.keys(&["]"]);
+    assert_eq!(t.strs("name")[0], "alice", "sorts numerically after $");
+    t.keys(&["z~"]);
+    assert_eq!(t.strs("price")[0], "$1,200.50");
+    t.goto("amount");
+    t.keys(&["=", "amount * 2", "Enter"]);
+    assert_eq!(t.names(), v(&["name", "city", "amount", "amount * 2", "price"]));
+    assert_eq!(t.strs("amount * 2")[0], "20");
+    t.keys(&["=", "nosuchcol + 1", "Enter"]);
+    assert!(t.app.status.contains("nosuchcol"), "{}", t.app.status);
+    // the cursor is on the new column
+    t.keys(&["^", "^u", "double", "Enter"]);
+    assert_eq!(t.names()[3], "double");
+    t.keys(&["-"]);
+    assert_eq!(t.names(), v(&["name", "city", "amount", "price"]));
+    t.keys(&["gv"]);
+    assert_eq!(t.names().len(), 5);
+    t.goto("price");
+    t.keys(&["!"]);
+    assert_eq!(t.names(), v(&["price", "name", "city", "amount", "double"]));
+    assert_eq!(t.sheet().cur_col, 0, "cursor follows the column");
+    t.keys(&["l", "L"]);
+    assert_eq!(t.names(), v(&["price", "city", "name", "amount", "double"]));
+    assert_eq!(t.sheet().cur_col, 2);
+    t.keys(&["H"]);
+    assert_eq!(t.names()[1], "name");
+    t.keys(&["H"]);
+    assert!(t.app.status.contains("key columns"), "{}", t.app.status);
+    t.goto("name");
+    t.keys(&["#"]);
+    assert_eq!(t.col("name")[0], None, "TRY_CAST of text to int is NULL");
+    t.keys(&["~", "z+", "count", "Enter"]);
+    assert_eq!(t.app.status, "count of name = 5");
+    t.goto("double");
+    t.keys(&["z+", "sum", "Enter"]);
+    assert_eq!(t.app.status, "sum of double = 56");
+    t.keys(&["z_", "3", "Enter"]);
+    let s = t.sheet();
+    assert_eq!(s.cols.iter().find(|c| c.name == "double").unwrap().width, 3);
+}
+
+#[test]
+fn json_nested_expand() {
+    let mut t = T::new("json");
+    let p = t.file("x.jsonl", "{\"id\":1,\"user\":{\"name\":\"a\",\"age\":3},\"tags\":[\"x\",\"y\"]}\n{\"id\":2,\"user\":{\"name\":\"b\",\"age\":null},\"tags\":[\"z\"]}\n");
+    t.app.open(&p).unwrap();
+    assert_eq!(t.names(), v(&["id", "user", "tags"]));
+    t.goto("user");
+    t.keys(&["("]);
+    assert_eq!(t.names(), v(&["id", "user.name", "user.age", "tags"]));
+    assert_eq!(t.strs("user.age"), v(&["3", "NULL"]));
+    t.goto("tags");
+    t.keys(&["("]);
+    assert_eq!(t.strs("tags[2]"), v(&["y", "NULL"]));
+    t.goto("id");
+    t.keys(&["("]);
+    assert!(t.app.status.contains("only struct"));
+    t.keys(&["U", "U"]);
+    assert_eq!(t.names(), v(&["id", "user", "tags"]));
+    // a JSON array file
+    let p = t.file("arr.json", "[{\"a\":1},{\"a\":2}]");
+    t.app.open(&p).unwrap();
+    assert_eq!(t.strs("a"), v(&["1", "2"]));
+}
+
+#[test]
+fn describe_columns_sheets_help_rowview() {
+    let mut t = T::with_csv("meta");
+    t.keys(&["I"]);
+    assert_eq!(t.sheet().name, "people_describe");
+    assert_eq!(t.strs("column_name"), v(&["name", "city", "amount", "price"]));
+    let i = t.names().iter().position(|n| n == "null_percentage").unwrap();
+    assert!(i > 0);
+    t.keys(&["q", "l", "l", "C"]);
+    assert_eq!(t.strs("name"), v(&["name", "city", "amount", "price"]));
+    t.keys(&["j", "Enter"]);
+    assert_eq!(t.sheet().name, "people");
+    assert_eq!(t.sheet().cur_col, 1);
+    t.keys(&["Enter"]);
+    assert_eq!(t.strs("column"), v(&["name", "city", "amount", "price"]));
+    assert_eq!(t.strs("value"), v(&["alice", "Paris", "10", "$1,200.50"]));
+    t.keys(&["q", "^h"]);
+    assert_eq!(t.sheet().nrows as usize, COMMANDS.len());
+    t.keys(&["q", "S"]);
+    assert_eq!(t.strs("name"), v(&["people"]));
+    t.keys(&["Enter"]);
+    assert_eq!(t.sheet().name, "people");
+}
+
+#[test]
+fn pivot_and_melt() {
+    let mut t = T::with_csv("pivot");
+    t.goto("city");
+    t.keys(&["!"]);
+    t.goto("name");
+    t.keys(&["W"]);
+    assert_eq!(t.sheet().nrows, 3);
+    assert_eq!(t.strs("city"), v(&["Lyon", "Paris", "NULL"]));
+    assert_eq!(t.strs("alice"), v(&["0", "1", "0"]));
+    t.keys(&["q"]);
+    t.goto("amount");
+    t.keys(&["+", "sum", "Enter"]);
+    t.goto("name");
+    t.keys(&["W"]);
+    assert_eq!(t.strs("carol_sum_amount"), v(&["NULL", "7", "NULL"]));
+    t.keys(&["q", "M"]);
+    assert_eq!(t.names(), v(&["city", "Variable", "Value"]));
+    assert_eq!(t.sheet().nrows, 15);
+    assert_eq!(t.strs("Variable")[..3], v(&["name", "amount", "price"]));
+    assert_eq!(t.strs("Value")[..3], v(&["alice", "10", "$1,200.50"]));
+}
+
+#[test]
+fn join_sheets() {
+    let mut t = T::with_csv("join");
+    let p = t.file("cities.csv", "city,country\nParis,FR\nLyon,FR\nBerlin,DE\n");
+    t.app.open(&p).unwrap();
+    // key cities.city, bring people to the top with S, key people.city
+    t.keys(&["!", "S", "Enter"]);
+    assert_eq!(t.sheet().name, "people");
+    t.goto("city");
+    t.keys(&["!"]);
+    t.keys(&["S", "gs", "&", "^u", "inner", "Enter"]);
+    assert_eq!(t.sheet().name, "cities+people");
+    assert_eq!(t.names(), v(&["city", "country", "name", "amount", "price"]));
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "bob", "eve"]));
+    t.keys(&["q", "&", "^u", "full", "Enter"]);
+    assert_eq!(t.sheet().nrows, 6);
+    assert!(t.strs("city").contains(&"Berlin".into()));
+    t.keys(&["q", "&", "^u", "outer", "Enter"]);
+    assert_eq!(t.sheet().nrows, 5);
+    t.keys(&["q", "&", "^u", "append", "Enter"]);
+    assert_eq!(t.sheet().nrows, 8);
+    assert_eq!(t.names(), v(&["city", "country", "name", "amount", "price"]));
+}
+
+#[test]
+fn save_and_reload_formats() {
+    let mut t = T::with_csv("save");
+    t.goto("amount");
+    t.keys(&["["]);
+    t.goto("price");
+    t.keys(&["-"]);
+    let dir = t.dir.to_string_lossy().into_owned();
+    for ext in ["csv", "tsv", "json", "jsonl", "parquet", "duckdb"] {
+        let path = format!("{dir}/out.{ext}");
+        t.keys(&["^s", "^u", &path, "Enter"]);
+        assert_eq!(t.app.status, format!("saved {path}"));
+        t.app.open(&path).unwrap();
+        assert_eq!(t.names(), v(&["name", "city", "amount"]), "{ext}");
+        assert_eq!(t.strs("name"), v(&["eve", "bob", "carol", "dave", "alice"]), "{ext}");
+        assert_eq!(t.col("city")[3], None, "{ext}");
+        t.keys(&["q"]);
+    }
+    // overwrite needs a yes
+    let path = format!("{dir}/out.csv");
+    t.keys(&["^s", "^u", &path, "Enter", "n", "Enter"]);
+    assert_eq!(t.app.status, "not saved");
+    t.keys(&["^s", "^u", "x.weird", "Enter"]);
+    assert!(t.app.status.contains("cannot save"));
+    // reload restores the file
+    t.keys(&["^r"]);
+    assert_eq!(t.strs("name"), v(&["alice", "bob", "carol", "dave", "eve"]));
+    assert_eq!(t.names().len(), 4);
+}
+
+#[test]
+fn duckdb_catalog() {
+    let mut t = T::new("catalog");
+    let path = t.dir.join("multi.duckdb");
+    {
+        let c = duckdb::Connection::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE a AS SELECT range AS x FROM range(3); CREATE TABLE b (y VARCHAR); CREATE VIEW v AS SELECT 1 AS one;").unwrap();
+    }
+    t.app.open(&path.to_string_lossy()).unwrap();
+    assert_eq!(t.strs("name"), v(&["a", "b", "v"]));
+    t.keys(&["Enter"]);
+    assert_eq!(t.strs("x"), v(&["0", "1", "2"]));
+    t.keys(&["q", "j", "j", "Enter"]);
+    assert_eq!(t.strs("one"), v(&["1"]));
+    // one-table database opens directly
+    let single = t.dir.join("one.duckdb");
+    {
+        let c = duckdb::Connection::open(&single).unwrap();
+        c.execute_batch("CREATE TABLE only_t AS SELECT 42 AS answer").unwrap();
+    }
+    t.app.open(&single.to_string_lossy()).unwrap();
+    assert_eq!((t.sheet().name.as_str(), t.strs("answer")), ("only_t", v(&["42"])));
+}
+
+#[test]
+fn every_command_is_dispatched() {
+    for (_, cmd, _) in COMMANDS {
+        let mut t = T::with_csv(&format!("cmd-{cmd}"));
+        // Prompts see the end of input and cancel; no command may be unknown or panic.
+        if let Err(e) = t.app.exec(cmd) {
+            assert!(!e.starts_with("unknown command"), "{cmd}: {e}");
+        }
+        if let Some(_) = t.app.sheets.last() {
+            t.app.draw();
+        }
+    }
+}
+
+#[test]
+fn unknown_key_and_prefix() {
+    let mut t = T::with_csv("keys");
+    t.keys(&["gX"]);
+    assert_eq!(t.app.status, "no command on gX");
+    t.keys(&["g", "Esc", "j"]);
+    assert_eq!(t.sheet().cur_row, 1, "Esc clears the prefix");
+}
+
+#[test]
+fn quit_closes_sheets() {
+    let mut t = T::with_csv("quit");
+    t.keys(&["F", "q"]);
+    assert_eq!(t.app.sheets.len(), 1);
+    t.keys(&["gq"]);
+    assert_eq!(t.app.sheets.len(), 1, "gq stops the app without closing sheets");
+}
+
+#[test]
+fn large_table_rowids_follow_sort_order() {
+    let db = Db::open(None).unwrap();
+    let c = &db.conn;
+    let n = 3_000_000;
+    let nt = engine::create_table(c, "big", &format!("SELECT range AS i, hash(range) % 1000 AS h, false AS {} FROM range({n})", engine::q(engine::SEL))).unwrap();
+    assert_eq!(nt.nrows, n);
+    let sorted = engine::create_table(c, "big2", &format!("SELECT * FROM big ORDER BY h DESC, rowid")).unwrap();
+    assert_eq!(sorted.nrows, n);
+    let bad: i64 = c
+        .query_row("SELECT count(*) FROM (SELECT h, i, lag(h) OVER (ORDER BY rowid) ph, lag(i) OVER (ORDER BY rowid) pi FROM big2) WHERE h > ph OR (h = ph AND i < pi)", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(bad, 0, "rowid order is the sort order, ties in original order");
+    let (cnt, max): (i64, i64) = c.query_row("SELECT count(*), max(rowid) FROM big2", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!((cnt as u64, max as u64), (n, n - 1));
+    // Paging deep into the table is a rowid range scan.
+    let col = crate::engine::Column::base("i", "BIGINT");
+    let t0 = std::time::Instant::now();
+    for k in 0..50 {
+        let start = n - 1000 - k * 20_000;
+        let rows = engine::fetch(c, "big2", false, &[&col], start, start + 60).unwrap();
+        assert_eq!(rows.len(), 60);
+    }
+    let per = t0.elapsed() / 50;
+    assert!(per < std::time::Duration::from_millis(50), "page fetch took {per:?}");
+}
+
+/// `RD_BENCH=file.csv cargo test --release bench -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn bench() {
+    let path = std::env::var("RD_BENCH").expect("RD_BENCH");
+    let mut t = T::new("bench");
+    let time = |label: &str, t0: std::time::Instant| eprintln!("{label:>12}: {:?}", t0.elapsed());
+    let t0 = std::time::Instant::now();
+    t.app.open(&path).unwrap();
+    time("load", t0);
+    eprintln!("rows: {}", t.sheet().nrows);
+    let t0 = std::time::Instant::now();
+    t.keys(&["gj", "^b", "gk"]);
+    time("scroll", t0);
+    let t0 = std::time::Instant::now();
+    t.keys(&["l", "l", "]"]);
+    time("sort", t0);
+    let t0 = std::time::Instant::now();
+    t.keys(&["h", "F"]);
+    time("freq", t0);
+    let t0 = std::time::Instant::now();
+    t.keys(&["Enter"]);
+    time("dive", t0);
+    t.keys(&["q", "q"]);
+    let t0 = std::time::Instant::now();
+    t.keys(&["|", "^c1", "Enter"]);
+    time("select", t0);
+    let t0 = std::time::Instant::now();
+    t.keys(&["/", "row number 9999999$", "Enter"]);
+    time("search", t0);
+    let t0 = std::time::Instant::now();
+    t.keys(&["I"]);
+    time("describe", t0);
+    eprintln!("{}", t.app.status);
+}
+
+#[test]
+fn menu_lists_every_command_once() {
+    use crate::app::MENU;
+    for (_, cmd, _) in COMMANDS {
+        let n = MENU.iter().filter(|m| m.2.contains(cmd)).count();
+        assert_eq!(n, 1, "{cmd} is in {n} menu categories");
+    }
+    for m in MENU {
+        for cmd in m.2 {
+            assert!(COMMANDS.iter().any(|c| c.1 == *cmd), "menu has unknown {cmd}");
+        }
+    }
+    let hot: std::collections::HashSet<char> = MENU.iter().map(|m| m.1).collect();
+    assert_eq!(hot.len(), MENU.len(), "hotkeys are unique");
+    assert!(MENU.iter().all(|m| m.0.to_lowercase().contains(m.1)), "hotkey letter is in the label");
+}
+
+#[test]
+fn menu_runs_commands() {
+    let mut t = T::with_csv("menu");
+    t.goto("amount");
+    // Alt+o opens Sort; second item is sort-desc
+    t.keys(&["M-o"]);
+    assert_eq!(t.app.menu, Some((6, 0)));
+    assert!(t.screen().contains("sort descending by this column"), "{}", t.screen());
+    t.keys(&["Down", "Enter"]);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
+    // F10, wrap left to Help, run it
+    t.keys(&["F10", "Left", "Enter"]);
+    assert_eq!(t.sheet().name, "help");
+    t.keys(&["q", "F10", "Right", "Esc", "j"]);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.sheet().cur_row, 1, "keys work again after Esc");
+    // a prompting command from the menu
+    t.goto("name");
+    t.keys(&["M-s", "Enter", "eve", "Enter"]);
+    assert_eq!(t.sheet().cur_row, 4, "{}", t.app.status);
+}
+
+#[test]
+fn backspace_menu_does_not_inherit_row_colors() {
+    use ratatui::style::Color;
+    let mut t = T::with_csv("menucolor");
+    // cursor on row 0 (screen row 2) has the gray band; the menu box covers it
+    t.keys(&["Bksp"]);
+    assert_eq!(t.app.menu, Some((0, 0)));
+    let buf = t.app.term.backend().buffer().clone();
+    let row: String = (0..buf.area.width).map(|x| buf[(x, 3)].symbol()).collect();
+    assert!(row.contains("save this sheet"), "{row}");
+    let x = row.find("save").unwrap() as u16 + 1;
+    let cell = &buf[(x, 3)];
+    assert_eq!(cell.bg, Color::Reset, "menu text must not keep the cursor band");
+    assert_eq!(cell.fg, Color::Reset);
+    t.keys(&["Bksp"]);
+    assert_eq!(t.app.menu, None, "Backspace closes it again");
+}
+
+#[test]
+fn ascii_mode_draws_only_ascii() {
+    let mut t = T::with_csv("ascii");
+    t.app.glyphs = &crate::app::ASCII;
+    t.goto("amount");
+    t.keys(&["[", "s", "Bksp"]);
+    let s = t.screen();
+    assert!(s.is_ascii(), "{s}");
+    t.keys(&["Esc"]);
+    assert!(t.screen().contains('^'), "sort marker");
+    t.app.glyphs = &crate::app::UNICODE;
+    t.keys(&["Esc"]);
+    assert!(t.screen().contains('▲') && t.screen().contains('●'), "{}", t.screen());
+}
+
+#[test]
+fn sql_history_replays_in_fresh_duckdb() {
+    let mut t = T::with_csv("sqlhist");
+    t.goto("amount");
+    t.keys(&["]", "|", "^7$", "Enter", "\"", "j", "d"]);
+    // sorted, then the two rows with amount 7 opened as a new sheet, then its second row deleted
+    let expect = t.strs("name");
+    t.keys(&["Q"]);
+    assert_eq!(t.sheet().name, "people_selected_sql");
+    let lines = t.strs("sql");
+    assert!(lines[0].starts_with("CREATE TABLE") && lines[0].contains("read_csv("), "{lines:?}");
+    assert!(lines.last().unwrap().starts_with("SELECT"), "{lines:?}");
+    t.keys(&["q"]);
+    let path = format!("{}/view.sql", t.dir.display());
+    t.keys(&["^s", "^u", &path, "Enter"]);
+    assert_eq!(t.app.status, format!("saved {path}"));
+    let script = std::fs::read_to_string(&path).unwrap();
+    // Replay everything but the final SELECT, then run it.
+    let (setup, view) = script.trim_end().rsplit_once('\n').unwrap();
+    let c = duckdb::Connection::open_in_memory().unwrap();
+    c.execute_batch(setup).unwrap();
+    let got: Vec<String> = {
+        let mut st = c.prepare(view.trim_end_matches(';')).unwrap();
+        st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    assert_eq!(got, expect, "{script}");
+}
+
+#[test]
+fn multiline_rows() {
+    let mut t = T::new("multiline");
+    let long = "word ".repeat(30);
+    let p = t.file("m.csv", &format!("id,text\n1,\"{long}\"\n2,\"line one\nline two\"\n3,short\n"));
+    t.app.open(&p).unwrap();
+    t.keys(&[]);
+    let one = t.screen();
+    assert!(one.contains("line one↵line two") || one.contains("line one↵"), "{one}");
+    t.keys(&["v"]);
+    assert!(t.sheet().multiline);
+    let s = t.screen();
+    let lines: Vec<&str> = s.lines().collect();
+    // row 1 wraps over several screen lines, row 2 keeps its own line break
+    let text_lines = lines.iter().filter(|l| l.contains("word")).count();
+    assert!(text_lines >= 3, "{s}");
+    assert!(lines.iter().any(|l| l.contains("line two") && !l.contains("line one")), "{s}");
+    // the cursor can reach the last row and it stays on screen
+    t.keys(&["gj"]);
+    assert!(t.screen().contains("short"), "{}", t.screen());
+    t.keys(&["v"]);
+    assert!(!t.sheet().multiline);
+}
+
+#[test]
+fn views_and_copies() {
+    let mut t = T::with_csv("views");
+    t.goto("city");
+    t.keys(&["|", "lyon", "Enter", "\""]);
+    let s = t.sheet();
+    assert!(s.table.view, "\" opens a view");
+    assert_eq!(t.strs("name"), v(&["bob", "eve"]));
+    assert!(t.app.sheets.last().unwrap().history.last().unwrap().starts_with("CREATE VIEW"));
+    // a view follows its source's selection when it comes back on top
+    t.keys(&["S", "Enter"]); // people on top
+    t.keys(&["gu", "|", "paris", "Enter"]);
+    t.keys(&["S", "Enter"]); // people_selected again (first row of the list)
+    assert_eq!(t.sheet().name, "people_selected");
+    assert_eq!(t.sheet().nrows, 2);
+    assert_eq!(t.strs("name"), v(&["alice", "carol"]));
+    // read-only commands keep it a view; sorting turns it into a table
+    t.keys(&["l", "F", "q"]);
+    assert!(t.sheet().table.view);
+    t.goto("amount");
+    t.keys(&["]"]);
+    assert!(!t.sheet().table.view, "sorting materializes");
+    assert_eq!(t.strs("name"), v(&["alice", "carol"]));
+    t.keys(&["U"]);
+    assert!(t.sheet().table.view, "undo brings the view back");
+    // z" is a table copy that no longer follows the source
+    t.keys(&["q"]);
+    t.keys(&["z\""]);
+    assert!(!t.sheet().table.view);
+    assert_eq!(t.strs("name"), v(&["alice", "carol"]));
+    t.keys(&["q", "gu"]);
+    // frequency bins: Enter = view, zEnter = table
+    t.goto("city");
+    t.keys(&["F", "Enter"]);
+    assert!(t.sheet().table.view);
+    assert_eq!(t.strs("name"), v(&["bob", "eve"]));
+    t.keys(&["q", "z", "Enter"]);
+    assert!(!t.sheet().table.view);
+    assert_eq!(t.strs("name"), v(&["bob", "eve"]));
+    // saving and the SQL of a view
+    t.keys(&["q", "Enter"]);
+    let path = format!("{}/v.csv", t.dir.display());
+    t.keys(&["^s", "^u", &path, "Enter"]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 3);
+    // joining a view is refused with a hint
+    t.keys(&["S", "gs", "&"]);
+    assert!(t.app.status.contains("people_city_freq_0 is a view"), "{}", t.app.status);
+}
+
+#[test]
+fn duckdb_tables_open_as_views() {
+    let mut t = T::new("dbviews");
+    let path = t.dir.join("big.duckdb");
+    {
+        let c = duckdb::Connection::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE a AS SELECT range AS x FROM range(100000); CREATE TABLE b AS SELECT 1 AS y;").unwrap();
+    }
+    t.app.open(&path.to_string_lossy()).unwrap();
+    t.keys(&["Enter"]);
+    assert!(t.sheet().table.view, "no copy of the attached table");
+    assert_eq!(t.sheet().nrows, 100000);
+    t.keys(&["gj"]);
+    assert_eq!((t.sheet().cur_row, t.col("x").last().cloned().flatten()), (99999, Some("99999".into())));
+    t.keys(&["q", "z", "Enter"]);
+    assert!(!t.sheet().table.view);
+    // the single-table file opens directly as a view
+    let one = t.dir.join("one.duckdb");
+    {
+        let c = duckdb::Connection::open(&one).unwrap();
+        c.execute_batch("CREATE TABLE only_t AS SELECT 42 AS answer").unwrap();
+    }
+    t.app.open(&one.to_string_lossy()).unwrap();
+    assert!(t.sheet().table.view);
+    // editing materializes it, the file stays read-only and untouched
+    t.keys(&["e", "^u", "7", "Enter"]);
+    assert_eq!(t.strs("answer"), v(&["7"]));
+    let c = duckdb::Connection::open(&one).unwrap();
+    let a: i32 = c.query_row("SELECT answer FROM only_t", [], |r| r.get(0)).unwrap();
+    assert_eq!(a, 42);
+}
+
+#[test]
+fn sql_command_and_setup() {
+    let mut t = T::with_csv("sqlcmd");
+    t.keys(&["X", "SELECT 41 + 1 AS answer", "Enter"]);
+    assert_eq!(t.sheet().name, "query");
+    assert_eq!(t.strs("answer"), v(&["42"]));
+    t.keys(&["q", "X", "SET VARIABLE threshold = 5", "Enter"]);
+    assert_eq!(t.app.status, "done");
+    assert_eq!(t.app.setup, v(&["SET VARIABLE threshold = 5;"]));
+    t.keys(&["z|", "amount > getvariable('threshold')", "Enter"]);
+    assert_eq!(t.sheet().nsel, 3);
+    // the script of a sheet starts with the setup statements
+    t.keys(&["Q"]);
+    assert_eq!(t.strs("sql")[0], "SET VARIABLE threshold = 5;");
+    t.keys(&["q", "X", "NOT SQL AT ALL", "Enter"]);
+    assert!(t.app.status.contains("Parser Error"), "{}", t.app.status);
+    t.keys(&["zX", "bad name!", "Enter"]);
+    assert!(t.app.status.contains("not an extension name"));
+}
+
+/// Needs network: installs a community extension.
+#[test]
+#[ignore]
+fn community_extension_netquack() {
+    let mut t = T::with_csv("netquack");
+    t.keys(&["zX", "netquack", "Enter"]);
+    assert_eq!(t.app.status, "loaded extension netquack");
+    assert_eq!(t.app.setup, v(&["INSTALL netquack FROM community; LOAD netquack;"]));
+    t.keys(&["=", "extract_domain('https://www.' || lower(name) || '.co.uk/x')", "Enter"]);
+    let c = t.names()[1].clone();
+    assert_eq!(t.strs(&c)[0], "alice.co.uk");
+}
+
+#[test]
+fn split_sql_statements() {
+    let s = crate::app::split_sql("LOAD netquack; -- a comment; still comment\nSET VARIABLE x = 'a;b';\n\nSELECT \";\" AS c");
+    assert_eq!(s, v(&["LOAD netquack", "SET VARIABLE x = 'a;b'", "SELECT \";\" AS c"]));
+}
+
+#[test]
+fn session_settings_reach_every_connection() {
+    let mut t = T::with_csv("session");
+    t.app.run_init("SET VARIABLE lim = 5;\nCREATE TABLE side AS SELECT 1 AS one;").unwrap();
+    // used on the screen connection (draw) and the worker (select runs in the background)
+    t.keys(&["=", "getvariable('lim')", "Enter", "z|", "amount > getvariable('lim')", "Enter"]);
+    assert_eq!(t.sheet().nsel, 3);
+    assert_eq!(t.strs("getvariable('lim')")[0], "5");
+    // a CREATE ran once only
+    t.keys(&["X", "SELECT count(*) AS n FROM side", "Enter"]);
+    assert_eq!(t.strs("n"), v(&["1"]));
+}
