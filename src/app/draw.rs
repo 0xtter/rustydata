@@ -182,6 +182,9 @@ impl<B: Backend> App<B> {
             }
             s.auto_widths();
             let placed: Vec<(usize, u16, u16)> = s.layout(w.saturating_sub(1)).into_iter().map(|(j, x, cw)| (j, x + 1, cw)).collect();
+            // where things are, for the mouse
+            self.geo.cols = placed.iter().map(|&(j, x, cw)| (x, cw, j)).collect();
+            self.geo.rows.clear();
             let vis = s.vis();
             let nkeys = s.nkeys();
             // Lines of every placed cell of row r (one line unless multiline).
@@ -236,6 +239,7 @@ impl<B: Backend> App<B> {
                 let Some(cells) = lines_of(s, r) else { break };
                 let sel = s.cache.as_ref().and_then(|c| c.rows.get((r - c.start) as usize)).is_some_and(|row| row.sel);
                 let hgt = height(&cells).min(body - y);
+                self.geo.rows.push((y as u16 + 2, hgt as u16, r));
                 let on_cursor = r == s.cur_row;
                 let line = if on_cursor { theme::cursor_row() } else { Style::new() };
                 for k in 0..hgt {
@@ -292,6 +296,7 @@ impl<B: Backend> App<B> {
         // Menu bar on row 0.
         ops.push((0, 0, " ".repeat(w as usize), theme::bar()));
         let mut x = 1u16;
+        self.geo.bar.clear();
         let mut cat_x = vec![];
         for (i, (label, hot)) in categories().into_iter().enumerate() {
             cat_x.push(x);
@@ -301,6 +306,7 @@ impl<B: Backend> App<B> {
             if let Some(p) = label.to_lowercase().find(hot) {
                 ops.push((x + 1 + p as u16, 0, label[p..p + 1].to_string(), if open { base } else { theme::bar().patch(theme::hotkey()) }));
             }
+            self.geo.bar.push((x, x + label.width() as u16 + 2));
             x += label.width() as u16 + 2;
         }
         let hint = "F10 menu  ^H help ";
@@ -409,6 +415,7 @@ impl<B: Backend> App<B> {
     /// The open menus, drawn last so they cover the rest.
     fn draw_menus(&mut self, ops: &mut Ops, cat_x: &[u16], w: u16, h: u16, status_y: u16) {
         let g = self.glyphs;
+        self.geo.boxes.clear();
         // Open menu: one box per open level, each next to the entry it was opened from,
         // drawn last so they cover the table.
         if let Some(path) = self.menu.clone() {
@@ -460,6 +467,7 @@ impl<B: Backend> App<B> {
                     bx = bx.min(w.saturating_sub(b.bw + 2));
                     let (hw, kw) = (b.hw, b.kw);
                     ops.push((bx, by, format!("{tl}{}{tr}", g.hline.repeat(b.bw as usize)), border));
+                    self.geo.boxes.push(MenuBoxGeo { x: bx, y: by, w: b.bw + 2, first, rows: need as usize, depth: d });
                     for (k, (label, keys)) in b.rows.iter().skip(first).take(need as usize).enumerate() {
                         let y = by + 1 + k as u16;
                         let on = first + k == b.sel;

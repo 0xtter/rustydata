@@ -271,3 +271,46 @@ fn command_palette() {
     // Esc closes it without running anything
     t.keys(&["q", " ", "quit", "Esc"]);
     assert_eq!((t.app.sheets.len(), t.app.prompt_popup.is_none()), (1, true));}
+
+#[test]
+fn mouse_clicks_and_wheel() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind as M};
+    let mut t = T::with_csv("mouse");
+    t.keys(&[]);
+    let line = |t: &T, y: usize| t.screen().lines().nth(y).unwrap().to_string();
+    let x_of = |s: &str, word: &str| s[..s.find(word).unwrap()].chars().count() as u16;
+    // a click on a cell: that row and that column (rows start on screen line 2)
+    let header = line(&t, 1);
+    t.mouse(M::Down(MouseButton::Left), x_of(&header, "city") + 1, 4);
+    assert_eq!((t.sheet().cur_row, t.names()[t.sheet().cur_col].as_str()), (2, "city"));
+    // a click on a header: that column, same row
+    t.mouse(M::Down(MouseButton::Left), x_of(&header, "price") + 1, 1);
+    assert_eq!((t.sheet().cur_row, t.names()[t.sheet().cur_col].as_str()), (2, "price"));
+    // the wheel moves the cursor
+    t.mouse(M::ScrollUp, 10, 5);
+    assert_eq!(t.sheet().cur_row, 0);
+    t.mouse(M::ScrollDown, 10, 5);
+    assert_eq!(t.sheet().cur_row, 3);
+    // the menu bar: a click opens a category, a click on an entry runs it
+    t.goto("amount");
+    let bar = line(&t, 0);
+    t.mouse(M::Down(MouseButton::Left), x_of(&bar, "Sort") + 1, 0);
+    assert_eq!(t.app.menu, Some(vec![6, 0]));
+    let descending = t.screen().lines().position(|l| l.contains("sort descending by this column")).unwrap() as u16;
+    let x = x_of(&line(&t, descending as usize), "sort descending");
+    t.mouse(M::Down(MouseButton::Left), x, descending);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
+    // a click on a submenu opens it; a click elsewhere closes the menu
+    let bar = line(&t, 0);
+    t.mouse(M::Down(MouseButton::Left), x_of(&bar, "Column") + 1, 0);
+    let ty = t.screen().lines().position(|l| l.contains("Type and format")).unwrap() as u16;
+    t.mouse(M::Down(MouseButton::Left), x_of(&line(&t, ty as usize), "Type and format"), ty);
+    assert_eq!(t.app.menu, Some(vec![3, 2, 0]));
+    t.mouse(M::Down(MouseButton::Left), 0, 18);
+    assert_eq!(t.app.menu, None);
+    // the wheel in a menu moves its selection
+    t.mouse(M::Down(MouseButton::Left), x_of(&bar, "Sort") + 1, 0);
+    t.mouse(M::ScrollDown, 50, 5);
+    assert_eq!(t.app.menu, Some(vec![6, 1]));
+}

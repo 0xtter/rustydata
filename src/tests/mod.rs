@@ -103,6 +103,14 @@ impl T {
         self.app.draw();
     }
 
+    /// A mouse event at (x, y), then the app runs.
+    fn mouse(&mut self, kind: ratatui::crossterm::event::MouseEventKind, x: u16, y: u16) {
+        let m = ratatui::crossterm::event::MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE };
+        self.input.borrow_mut().push_back(Event::Mouse(m));
+        self.app.run();
+        self.app.draw();
+    }
+
     fn sheet(&self) -> &crate::app::Sheet {
         self.app.sheets.last().unwrap()
     }

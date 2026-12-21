@@ -26,6 +26,7 @@ mod files; // opening and saving files
 mod history; // prompt history, kept between runs
 mod line; // the prompt line editor (shell keys) and fuzzy history search
 mod menu; // the menu bar and its submenus
+mod mouse; // clicks and the wheel
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
 mod sqlparse; // column names in user SQL (DuckDB's parser), splitting scripts
@@ -40,6 +41,7 @@ pub use theme::{Glyphs, ASCII, UNICODE};
 use commands::on_view;
 use draw::clean;
 use line::Line;
+use mouse::{Geo, MenuBoxGeo};
 use history::history_key;
 pub use line::Popup;
 pub use sqlparse::resolve_names;
@@ -86,6 +88,8 @@ pub struct App<B: Backend> {
     pub(crate) prompt_line: Option<(String, String, usize)>,
     /// History window above the prompt (Up/Down, Ctrl-R).
     pub(crate) prompt_popup: Option<line::Popup>,
+    /// Where the last draw put things, for the mouse.
+    pub(crate) geo: Geo,
     /// Open menu: [category, index in each open level...].
     pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
@@ -130,6 +134,7 @@ impl<B: Backend> App<B> {
             busy: None,
             prompt_line: None,
             prompt_popup: None,
+            geo: Geo::default(),
             menu: None,
             glyphs: &UNICODE,
             ext_funcs: vec![],
@@ -159,6 +164,7 @@ impl<B: Backend> App<B> {
                         }
                     }
                 }
+                Ev::Event(Event::Mouse(m)) => self.mouse(m),
                 Ev::End => break,
                 _ => {}
             }

@@ -20,6 +20,7 @@ options:
       --header 0|1      whether the csv has a header row
       --reader-opts S   extra DuckDB reader arguments, e.g. \"all_varchar=true\"
       --ascii           draw with plain ASCII characters only
+      --no-mouse        leave the mouse to the terminal (to select text)
   -x, --extension NAME  install and load a DuckDB extension, core or community
                         (repeatable), e.g. -x netquack
   -h, --help            this help; press ^H or F1 inside for the commands
@@ -34,6 +35,7 @@ fn main() {
     let mut opts = loader::Options::default();
     let mut files = vec![];
     let mut ascii = false;
+    let mut mouse = true;
     let mut extensions = vec![];
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -54,6 +56,7 @@ fn main() {
             }
             "--reader-opts" => opts.reader_opts = Some(val(&a)),
             "--ascii" => ascii = true,
+            "--no-mouse" => mouse = false,
             "-x" | "--extension" => extensions.push(val(&a)),
             f if f.starts_with('-') && f != "-" => fail(&format!("unknown option {f}")),
             f => files.push(f.to_string()),
@@ -73,6 +76,16 @@ fn main() {
         _ => Ev::Timeout,
     });
     let mut app = App::new(db, ratatui::init(), events, opts);
+    // clicks and the wheel (Shift+drag still selects text in most terminals)
+    if mouse {
+        let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::EnableMouseCapture);
+        // a crash must give the mouse back too (ratatui's own hook restores the rest)
+        let restore = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
+            restore(info);
+        }));
+    }
     if ascii {
         app.glyphs = &app::ASCII;
     }
@@ -115,6 +128,9 @@ fn main() {
     }
     let opened = !app.sheets.is_empty();
     app.run();
+    if mouse {
+        let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
+    }
     ratatui::restore();
     for ext in ["csv", "json", "parquet"] {
         let _ = std::fs::remove_file(std::env::temp_dir().join(format!("rustydata-{}-stdin.{ext}", std::process::id())));
