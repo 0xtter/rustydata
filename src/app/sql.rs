@@ -108,11 +108,16 @@ impl<B: Backend> App<B> {
     /// Offline, it falls back to the core list.
     pub(super) fn open_extensions(&mut self, cursor: Option<u64>) -> Res<()> {
         let core = "SELECT extension_name AS name, installed, loaded, extension_version AS version, installed_from, description FROM duckdb_extensions()";
-        let full = format!(
-            "WITH core AS ({core}), community AS (\
+        // The community list is downloaded once per session, into a table of the working database.
+        let cache = format!(
+            "CREATE TABLE IF NOT EXISTS {COMMUNITY_TABLE} AS \
                SELECT k AS name, CAST(json_extract_string(j, '$.\"' || k || '\"') AS BIGINT) AS downloads \
                FROM (SELECT content::JSON AS j FROM read_text({COMMUNITY_LIST})) s, unnest(json_keys(s.j)) AS t(k) \
-               WHERE k <> '_last_update') \
+               WHERE k <> '_last_update'"
+        );
+        let downloaded = self.bg_exec("downloading the community extension list", cache);
+        let full = format!(
+            "WITH core AS ({core}), community AS (SELECT * FROM {COMMUNITY_TABLE}) \
              SELECT coalesce(c.name, m.name) AS name, \
                CASE WHEN c.name IS NULL OR c.installed_from = 'community' THEN 'community' ELSE 'core' END AS repository, \
                coalesce(c.installed, false) AS installed, coalesce(c.loaded, false) AS loaded, c.version, \
@@ -128,7 +133,7 @@ impl<B: Backend> App<B> {
             sel = q(SEL)
         );
         let kind = || SheetKind::Extensions;
-        let fallback = match self.push_new("listing extensions", "extensions".into(), full, kind(), &[], vec![]) {
+        let fallback = match downloaded.and_then(|()| self.push_new("listing extensions", "extensions".into(), full, kind(), &[], vec![])) {
             Ok(()) => None,
             Err(e) => {
                 self.push_new("listing extensions", "extensions".into(), offline, kind(), &[], vec![])?;

@@ -957,6 +957,13 @@ fn extensions_sheet_lists_core_extensions() {
     assert!(loaded[first_unloaded..].iter().all(|l| l == "false"));
     if !t.app.status.contains("community list unavailable") {
         assert!(t.strs("repository").iter().filter(|r| *r == "community").count() > 100);
+        // downloaded once: the second zX reads it from the session's copy
+        let n: i64 = t.app.db.conn.query_row("SELECT count(*) FROM __rd_community", [], |r| r.get(0)).unwrap();
+        assert!(n > 100);
+        let t0 = std::time::Instant::now();
+        t.keys(&["q", "zX"]);
+        assert!(t0.elapsed() < std::time::Duration::from_millis(500), "{:?}", t0.elapsed());
+        assert_eq!(t.sheet().name, "extensions");
     }
 }
 

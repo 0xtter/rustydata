@@ -51,6 +51,8 @@ pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}};
 const UNDO_LIMIT: usize = 10;
 /// Published by DuckDB: every community extension with its downloads of the last week.
 const COMMUNITY_LIST: &str = "'https://community-extensions.duckdb.org/downloads-last-week.json'";
+/// Where that list is kept for the session (downloaded on the first zX).
+const COMMUNITY_TABLE: &str = "__rd_community";
 const MAX_AUTO_WIDTH: u16 = 40;
 
 pub enum Ev {
