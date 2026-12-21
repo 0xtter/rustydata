@@ -20,6 +20,7 @@ mod edit; // editing cells, rows and columns; selection; JSON expand
 mod exec; // the command dispatcher
 mod files; // opening and saving files
 mod history; // prompt history, kept between runs
+mod line; // the prompt line editor (shell keys) and fuzzy history search
 mod menu; // the menu bar and its submenus
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
@@ -33,6 +34,8 @@ pub use sheet::{Sheet, SheetKind, Undo};
 pub use theme::{Glyphs, ASCII, UNICODE};
 use commands::VIEW_OK;
 use draw::clean;
+use line::Line;
+pub use line::Popup;
 pub use edit::resolve_names;
 // only the tests use these from outside their module
 #[cfg(test)]
@@ -68,6 +71,8 @@ pub struct App<B: Backend> {
     busy: Option<String>,
     /// (label, text, cursor byte offset in text)
     pub(crate) prompt_line: Option<(String, String, usize)>,
+    /// History window above the prompt (Up/Down, Ctrl-R).
+    pub(crate) prompt_popup: Option<line::Popup>,
     /// Open menu: [category, index in each open level...].
     pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
@@ -110,6 +115,7 @@ impl<B: Backend> App<B> {
             quit: false,
             busy: None,
             prompt_line: None,
+            prompt_popup: None,
             menu: None,
             glyphs: &UNICODE,
             ext_funcs: vec![],

@@ -29,7 +29,10 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         'c',
         &[
             Sub("Show and hide", &[Cmd("key-col"), Cmd("hide-col"), Cmd("unhide-cols")]),
-            Sub("Edit", &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")]),
+            Sub(
+                "Edit",
+                &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("freeze-col"), Cmd("freeze-col-replace"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")],
+            ),
             Sub(
                 "Type and format",
                 &[Cmd("type-int"), Cmd("type-float"), Cmd("type-currency"), Cmd("type-date"), Cmd("type-string"), Cmd("type-reset"), Cmd("set-format")],
@@ -78,7 +81,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
                     Cmd("unselect-expr"),
                 ],
             ),
-            Sub("Open as a sheet", &[Cmd("open-selected"), Cmd("open-selected-copy"), Cmd("open-copy")]),
+            Sub("Open as a sheet", &[Cmd("open-selected"), Cmd("open-selected-view"), Cmd("open-copy")]),
         ],
     ),
     ("Sort", 'o', &[Cmd("sort-asc"), Cmd("sort-desc"), Cmd("sort-add-asc"), Cmd("sort-add-desc"), Cmd("sort-keys-asc"), Cmd("sort-keys-desc")]),

@@ -335,6 +335,35 @@ impl<B: Backend> App<B> {
             }
         }
 
+        // History window just above the prompt: the first item at the bottom, next to the prompt.
+        if let Some(p) = &self.prompt_popup {
+            let border = Style::new().fg(Color::Blue);
+            let [tl, tr, bl, br] = g.corners;
+            // at most 10 rows, below the menu bar
+            let n = p.items.len().min(10).min(status_y.saturating_sub(3) as usize);
+            let widest = p.items.iter().map(|i| clean(i, g).width()).max().unwrap_or(0).max(p.title.width() + 2);
+            let inner = (widest + 2).clamp(30, w.saturating_sub(2) as usize);
+            let top = status_y.saturating_sub(n.max(1) as u16 + 2);
+            ops.push((0, top, format!("{tl}{}{tr}", g.hline.repeat(inner)), border));
+            ops.push((2, top, fit(&format!(" {} ", p.title), inner.saturating_sub(2), g), theme::label()));
+            // the rows shown keep the selected one in view
+            let first = p.sel.saturating_sub(n.saturating_sub(1));
+            for k in 0..n {
+                let idx = first + k;
+                let y = top + (n - k) as u16;
+                let text = fit(&clean(&p.items[idx], g), inner - 2, g);
+                let pad = " ".repeat((inner - 2).saturating_sub(text.width()));
+                let st = if idx == p.sel { theme::accent() } else { Style::new() };
+                ops.push((0, y, g.vline.into(), border));
+                ops.push((1, y, format!(" {text}{pad} "), st));
+                ops.push((inner as u16 + 1, y, g.vline.into(), border));
+            }
+            if n == 0 {
+                ops.push((0, top + 1, format!("{}{}", g.vline, fit(" no match", inner, g)), theme::dim()));
+            }
+            ops.push((0, top + n.max(1) as u16 + 1, format!("{bl}{}{br}", g.hline.repeat(inner)), border));
+        }
+
         // Open menu: one box per open level, each next to the entry it was opened from,
         // drawn last so they cover the table.
         if let Some(path) = self.menu.clone() {
@@ -421,84 +450,127 @@ impl<B: Backend> App<B> {
         });
     }
 
-    /// Line editor on the status line. None when cancelled.
+    /// Line editor on the status line, with shell keys (see `line.rs`). Up/Down walk this prompt's
+    /// history, shown in a small window above; Ctrl-R searches it (fzf-like). None when cancelled.
     pub(super) fn prompt(&mut self, label: &str, init: &str) -> Option<String> {
-        let mut text: Vec<char> = init.chars().collect();
-        let mut pos = text.len();
-        // Up/Down walk this prompt's history; `at == past.len()` is the line being typed.
-        let past = self.past(label);
+        let mut line = Line::new(init);
+        let past = self.past(label); // oldest first
+        // Up/Down: `at == past.len()` is the line being typed, kept in `draft`
         let mut at = past.len();
-        let mut draft: Vec<char> = vec![];
-        loop {
-            let s: String = text.iter().collect();
-            let before = text[..pos].iter().map(|c| c.len_utf8()).sum();
-            self.prompt_line = Some((label.to_string(), s, before));
+        let mut draft = String::new();
+        // Ctrl-R: the query, its matches (best first), the selected one, the line before
+        let mut search: Option<(Line, Vec<String>, usize, String)> = None;
+        let result = loop {
+            match &search {
+                Some((q, hits, sel, _)) => {
+                    self.prompt_line = Some((format!("{label}history search: "), q.string(), q.byte_pos()));
+                    let title = format!("{}/{} · ↑↓ choose · Enter take · Esc back", hits.len(), past.len());
+                    self.prompt_popup = Some(Popup { title, items: hits.clone(), sel: *sel });
+                }
+                None => {
+                    self.prompt_line = Some((label.to_string(), line.string(), line.byte_pos()));
+                    self.prompt_popup = (at < past.len()).then(|| Popup {
+                        title: "history · ↑↓ · Ctrl-R search".into(),
+                        items: past.iter().rev().cloned().collect(),
+                        sel: past.len() - 1 - at,
+                    });
+                }
+            }
             self.draw();
-            let ev = self.next_event();
-            let k = match ev {
+            let k = match self.next_event() {
                 Ev::Event(Event::Key(k)) if k.kind == KeyEventKind::Press => k,
                 Ev::Event(Event::Paste(p)) => {
-                    for c in p.chars().filter(|c| !c.is_control()) {
-                        text.insert(pos, c);
-                        pos += 1;
+                    match &mut search {
+                        Some((q, hits, sel, _)) => {
+                            q.insert(&p);
+                            (*hits, *sel) = (line::search(&past, &q.string()), 0);
+                        }
+                        None => line.insert(&p),
                     }
                     continue;
                 }
-                Ev::End => {
-                    self.prompt_line = None;
-                    return None;
-                }
+                Ev::End => break None,
                 _ => continue,
             };
             let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+            if let Some((mut q, mut hits, mut sel, before)) = search.take() {
+                let up = (sel + 1).min(hits.len().saturating_sub(1));
+                // false: the search is over (an entry taken, or cancelled)
+                let searching = match k.code {
+                    KeyCode::Enter | KeyCode::Tab => {
+                        if let Some(h) = hits.get(sel) {
+                            line.set(h);
+                        }
+                        false
+                    }
+                    KeyCode::Esc => {
+                        line.set(&before);
+                        false
+                    }
+                    KeyCode::Char('g' | 'c') if ctrl => {
+                        line.set(&before);
+                        false
+                    }
+                    // Up goes up the list: away from the best match, which is next to the prompt
+                    KeyCode::Up => {
+                        sel = up;
+                        true
+                    }
+                    KeyCode::Char('p' | 'r') if ctrl => {
+                        sel = up;
+                        true
+                    }
+                    KeyCode::Down => {
+                        sel = sel.saturating_sub(1);
+                        true
+                    }
+                    KeyCode::Char('n') if ctrl => {
+                        sel = sel.saturating_sub(1);
+                        true
+                    }
+                    _ => {
+                        if q.key(&k) == line::Edit::Changed {
+                            (hits, sel) = (line::search(&past, &q.string()), 0);
+                        }
+                        true
+                    }
+                };
+                if searching {
+                    search = Some((q, hits, sel, before));
+                }
+                continue;
+            }
             match k.code {
-                KeyCode::Enter => break,
-                KeyCode::Esc => {
-                    self.prompt_line = None;
-                    return None;
+                KeyCode::Enter => break Some(line.string()),
+                KeyCode::Esc => break None,
+                KeyCode::Char('c') if ctrl => break None,
+                KeyCode::Char('r') if ctrl => {
+                    // like fzf: what is typed so far is the first query
+                    let q = Line::new(&line.string());
+                    let hits = line::search(&past, &q.string());
+                    search = Some((q, hits, 0, line.string()));
                 }
-                KeyCode::Char('c') if ctrl => {
-                    self.prompt_line = None;
-                    return None;
-                }
-                KeyCode::Char('u') if ctrl => {
-                    text.drain(..pos);
-                    pos = 0;
-                }
-                KeyCode::Char('a') if ctrl => pos = 0,
-                KeyCode::Char('e') if ctrl => pos = text.len(),
-                KeyCode::Char(c) if !ctrl => {
-                    text.insert(pos, c);
-                    pos += 1;
-                }
-                KeyCode::Backspace if pos > 0 => {
-                    pos -= 1;
-                    text.remove(pos);
-                }
-                KeyCode::Delete if pos < text.len() => drop(text.remove(pos)),
-                KeyCode::Left => pos = pos.saturating_sub(1),
-                KeyCode::Right => pos = (pos + 1).min(text.len()),
-                KeyCode::Home => pos = 0,
-                KeyCode::End => pos = text.len(),
                 KeyCode::Up | KeyCode::Char('p') if (k.code == KeyCode::Up || ctrl) && at > 0 => {
                     if at == past.len() {
-                        draft = text.clone();
+                        draft = line.string();
                     }
                     at -= 1;
-                    text = past[at].chars().collect();
-                    pos = text.len();
+                    line.set(&past[at]);
                 }
                 KeyCode::Down | KeyCode::Char('n') if (k.code == KeyCode::Down || ctrl) && at < past.len() => {
                     at += 1;
-                    text = if at == past.len() { draft.clone() } else { past[at].chars().collect() };
-                    pos = text.len();
+                    line.set(if at == past.len() { &draft } else { &past[at] });
                 }
-                _ => {}
+                _ => {
+                    line.key(&k);
+                }
             }
-        }
+        };
         self.prompt_line = None;
-        let entry: String = text.into_iter().collect();
-        self.remember(label, &entry);
-        Some(entry)
+        self.prompt_popup = None;
+        if let Some(entry) = &result {
+            self.remember(label, entry);
+        }
+        result
     }
 }

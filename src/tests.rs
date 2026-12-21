@@ -842,9 +842,9 @@ fn multiline_rows() {
 fn views_and_copies() {
     let mut t = T::with_csv("views");
     t.goto("city");
-    t.keys(&["|", "lyon", "Enter", "\""]);
+    t.keys(&["|", "lyon", "Enter", "z\""]);
     let s = t.sheet();
-    assert!(s.table.view, "\" opens a view");
+    assert!(s.table.view, "z\" opens a view");
     assert_eq!(t.strs("name"), v(&["bob", "eve"]));
     assert!(t.app.sheets.last().unwrap().history.last().unwrap().starts_with("CREATE VIEW"));
     // a view follows its source's selection when it comes back on top
@@ -863,9 +863,9 @@ fn views_and_copies() {
     assert_eq!(t.strs("name"), v(&["alice", "carol"]));
     t.keys(&["U"]);
     assert!(t.sheet().table.view, "undo brings the view back");
-    // z" is a table copy that no longer follows the source
+    // " is a table copy that no longer follows the source
     t.keys(&["q"]);
-    t.keys(&["z\""]);
+    t.keys(&["\""]);
     assert!(!t.sheet().table.view);
     assert_eq!(t.strs("name"), v(&["alice", "carol"]));
     t.keys(&["q", "gu"]);
@@ -1502,4 +1502,86 @@ fn selecting_bins_selects_their_rows() {
     t.keys(&["q", "s"]); // close people: the frequency sheet is left
     assert!(t.sheet().name.ends_with("_freq"), "{}", t.sheet().name);
     assert_eq!(t.sheet().nsel, 1, "{}", t.app.status);
+}
+
+#[test]
+fn prompt_shell_keys_and_history_search() {
+    let mut t = T::with_csv("promptkeys");
+    // Ctrl-W cuts the last word, Ctrl-A / Ctrl-E move, Ctrl-K cuts to the end
+    t.keys(&["X", "SELECT 1 AS wrong", "^w", "right", "Enter"]);
+    assert_eq!(t.names(), v(&["right"]));
+    t.keys(&["q", "X", "SELECT 2 AS two FROM nowhere", "^a", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^k", "Enter"]);
+    assert_eq!(t.names(), v(&["two"]), "{}", t.app.status);
+    // Ctrl-R: fuzzy search in this prompt's history, Enter takes the match, Enter again runs it
+    t.keys(&["q", "X", "^r", "rgt", "Enter", "Enter"]);
+    assert_eq!(t.names(), v(&["right"]));
+    // Esc leaves the search with the line as it was
+    t.keys(&["q", "X", "SELECT 3 AS three", "^r", "two", "Esc", "Enter"]);
+    assert_eq!(t.names(), v(&["three"]));
+    // Up in the search goes to the next match
+    t.keys(&["q", "X", "^r", "SELECT", "Up", "Enter", "Enter"]);
+    // matches, most recent first: three, right (run again just above), two
+    assert_eq!(t.names(), v(&["right"]), "the second match");
+}
+
+#[test]
+fn history_window_is_drawn_above_the_prompt() {
+    use crate::app::Popup;
+    let mut t = T::with_csv("histwin");
+    t.app.prompt_line = Some(("SQL: ".into(), "SELECT 2".into(), 8));
+    t.app.prompt_popup = Some(Popup { title: "history · ↑↓".into(), items: v(&["SELECT 2", "SELECT 1"]), sel: 0 });
+    t.app.draw();
+    let s = t.screen();
+    let lines: Vec<&str> = s.lines().collect();
+    let n = lines.len();
+    // status line (prompt), then the window: bottom border, newest entry, older one, top border
+    assert!(lines[n - 1].starts_with("SQL: SELECT 2"), "{s}");
+    assert!(lines[n - 2].starts_with('╰'), "{s}");
+    assert!(lines[n - 3].contains("SELECT 2") && lines[n - 4].contains("SELECT 1"), "{s}");
+    assert!(lines[n - 5].starts_with('╭') && lines[n - 5].contains("history"), "{s}");
+}
+
+#[test]
+fn freeze_columns() {
+    use crate::engine::Src;
+    let mut t = T::with_csv("freeze");
+    t.goto("amount");
+    t.keys(&["=", "amount * 2", "Enter"]);
+    // ' adds a frozen copy right after: a table column with the computed values
+    t.keys(&["'"]);
+    assert_eq!(t.names(), v(&["name", "city", "amount", "amount * 2", "amount * 2_frozen", "price"]));
+    let frozen = t.sheet().cols.iter().find(|c| c.name == "amount * 2_frozen").unwrap().clone();
+    assert!(matches!(frozen.src, Src::Base(_)));
+    assert_eq!(t.strs("amount * 2_frozen"), v(&["20", "6", "14", "14", "2"]));
+    assert_eq!(t.names()[t.sheet().cur_col], "amount * 2_frozen", "cursor on the frozen column");
+    // frozen values can be edited, unlike the expression
+    t.keys(&["e", "^u", "99", "Enter"]);
+    assert_eq!(t.strs("amount * 2_frozen")[0], "99");
+    // z' replaces the computed column by its values, same name and place
+    t.keys(&["h", "z'"]);
+    assert_eq!(t.names(), v(&["name", "city", "amount", "amount * 2", "amount * 2_frozen", "price"]));
+    assert!(matches!(t.sheet().cols[3].src, Src::Base(_)), "now a table column");
+    t.keys(&["e", "^u", "1", "Enter"]);
+    assert_eq!(t.strs("amount * 2")[0], "1");
+    // z' on a typed column stores the converted values
+    t.goto("price");
+    t.keys(&["$", "z'"]);
+    let price = t.sheet().cols.iter().find(|c| c.name == "price").unwrap().clone();
+    assert_eq!((price.cast, price.ty.as_str()), (None, "DOUBLE"));
+    assert_eq!(t.strs("price")[0], "1200.5");
+    // U undoes a freeze
+    t.keys(&["U"]);
+    assert_eq!(t.sheet().cols.iter().find(|c| c.name == "price").unwrap().ty, "VARCHAR");
+    // a date-time column keeps how it is shown
+    let p = t.file("d.csv", "when\n2024-01-02\n2024-03-04 05:06:07.891\n");
+    t.app.open(&p).unwrap();
+    t.keys(&["@", "z'"]);
+    assert_eq!(t.sheet().cols[0].ty, "TIMESTAMP");
+    assert_eq!(t.strs("when"), v(&["2024-01-02 00:00:00", "2024-03-04 05:06:07"]));
+    // an expression failing on some rows: frozen anyway, those cells empty
+    t.keys(&["q"]);
+    t.keys(&["=", "CAST(CASE WHEN amount > 5 THEN 'x' ELSE CAST(amount AS VARCHAR) END AS INTEGER)", "Enter", "'"]);
+    assert!(t.app.status.contains("cells whose value failed are empty"), "{}", t.app.status);
+    let n = t.names()[t.sheet().cur_col].clone();
+    assert_eq!(t.strs(&n), v(&["NULL", "3", "NULL", "NULL", "1"]));
 }

@@ -388,3 +388,64 @@ pub fn resolve_names(cols: &[Column], sql: &str) -> String {
     }
     out
 }
+
+impl<B: Backend> App<B> {
+    /// Freezes the cursor column: its values (as computed now: expression, type, ...) are stored
+    /// in the table, so they are no longer computed on every screen and can be edited.
+    /// `replace`: the column becomes its frozen values (z'); else a frozen copy is added after
+    /// it (').
+    pub(super) fn freeze_col(&mut self, replace: bool) -> Res<()> {
+        let (i, c) = (self.ci()?, self.col()?);
+        let s = self.sh();
+        let (t, e, order) = (s.table.q(), c.expr(), s.table.order());
+        // a name not used by a table column (and, for a copy, not shown by another column)
+        let in_table = |n: &str| s.cols.iter().any(|x| matches!(&x.src, Src::Base(b) if b.eq_ignore_ascii_case(n)));
+        let shown = |n: &str| s.cols.iter().any(|x| x.name.eq_ignore_ascii_case(n));
+        // where the values go: a table column replaced in place, else a new table column
+        let (store, in_place) = match (&c.src, replace) {
+            (Src::Base(b), true) => (b.clone(), true),
+            _ => {
+                let mut n = if replace { c.name.clone() } else { format!("{}_frozen", c.name) };
+                while in_table(&n) || (!replace && shown(&n)) {
+                    n.push('_');
+                }
+                (n, false)
+            }
+        };
+        let select = |v: &str| {
+            if in_place {
+                format!("SELECT * REPLACE ({v} AS {}) FROM {t}{order}", q(&store))
+            } else {
+                format!("SELECT *, {v} AS {} FROM {t}{order}", q(&store))
+            }
+        };
+        // A value failing on some rows (decode...) leaves those cells empty rather than nothing frozen.
+        let mut note = "";
+        if let Err(first) = self.replace_table("freezing", select(&format!("({e})"))) {
+            self.replace_table("freezing", select(&format!("TRY({e})"))).map_err(|_| first)?;
+            note = " (cells whose value failed are empty)";
+        }
+        // place the frozen column, and keep how the column was shown
+        let s = self.shm();
+        let j = s.cols.iter().position(|x| x.src == Src::Base(store.clone())).ok_or("frozen column not found")?;
+        let mut frozen = s.cols.remove(j);
+        // its values are already converted: no type conversion on top
+        frozen.cast = None;
+        frozen.format = c.effective_format();
+        frozen.width = c.width;
+        frozen.key = c.key;
+        frozen.name = if replace { c.name.clone() } else { store.clone() };
+        // the column at `i` is still the original one (an in-place column was taken out above)
+        if replace && !in_place {
+            s.cols.remove(i);
+        }
+        let at = if replace { i } else { i + 1 };
+        s.cols.insert(at.min(s.cols.len()), frozen);
+        s.order_keys();
+        let k = s.cols.iter().position(|x| x.src == Src::Base(store.clone())).unwrap_or(0);
+        s.cur_col = s.vis().iter().position(|&x| x == k).unwrap_or(s.cur_col);
+        s.clamp();
+        self.msg(format!("{} frozen{note}", c.name));
+        Ok(())
+    }
+}

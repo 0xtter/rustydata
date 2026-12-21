@@ -24,8 +24,13 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
   Entries with `›` open a submenu (`Enter` or `→`; `←` goes back). The **Ext** menu groups the
   loaded extensions' functions by extension, then by DuckDB's function category.
+- **Prompt keys** (as in a shell): `Ctrl-A`/`Ctrl-E` start/end, `Ctrl-B`/`Ctrl-F` and `Alt-B`/`Alt-F`
+  (or `Ctrl+←`/`Ctrl+→`) by char / word, `Ctrl-W` and `Alt-Backspace` cut the word before,
+  `Alt-D` the word after, `Ctrl-U`/`Ctrl-K` to the start/end, `Ctrl-Y` pastes back, `Ctrl-T` swaps.
 - **History**: in any prompt (SQL, new column, search...), `↑`/`↓` recall earlier entries of that
-  prompt. They are kept in `~/.local/state/rustydata/history` between runs.
+  prompt, listed in a window above it. `Ctrl-R` searches them (fzf-like: the letters in order):
+  `↑`/`↓` choose, `Enter` puts the entry in the line, `Esc` goes back. Kept in
+  `~/.local/state/rustydata/history` between runs.
 - **Move columns**: `Shift+←`/`Shift+→` (or `H`/`L`).
 - **Files**: with no file, rustydata lists the current directory: `Enter` opens a file or a folder,
   `zEnter` asks for extra DuckDB reader options first (`sample_size=-1`, `all_varchar=true`...).
@@ -36,6 +41,9 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Dates and formats**: `@` makes a column date and time (`YYYY-mm-dd hh:MM:ss`); `zf` sets a
   display format (strftime for dates, printf for numbers). Sorting, filters and saved files use the
   real values.
+- **Freeze**: `'` adds a frozen copy of the cursor column (its values computed once and stored, so
+  they are not recomputed on every screen and can be edited), `z'` replaces the column by its frozen
+  values. Cells whose expression fails are left empty.
 - **Computed columns**: a cell whose expression fails shows the error (in red), the rest of the row
   is shown as usual. An expression giving several rows per row (`unnest(...)`) opens a new sheet
   with one row per value.
@@ -69,17 +77,18 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 
 ## Views or copies
 
-Sheets opened from another sheet are **DuckDB views** by default: no data is copied.
+Frequency bins and tables of database files open as **DuckDB views** by default (no data is
+copied); selected rows open as a table by default. The other key gives the other kind:
 
-| Opens | View (default) | Table copy |
+| Opens | View | Table copy |
 |---|---|---|
-| selected rows | `"` | `z"` |
+| selected rows | `z"` | `"` |
 | a frequency bin | `Enter` (`g Enter` for all selected bins) | `zEnter` |
 | a table of a `.duckdb`/`.sqlite` file | `Enter`, or opening a one-table file | `zEnter` |
 | the whole sheet | | `g"` |
 
 - A view costs no disk space: on a 10M-row file, a view of 5M rows adds 0 MB, a copy adds 55 MB.
-- A view shows its source's current data: `"` follows the source's selection (refreshed when you
+- A view shows its source's current data: `z"` follows the source's selection (refreshed when you
   come back to it).
 - A view can't hold a selection, an edit or a new row order. The first command that needs one
   (`s`, `e`, `[`, `d`...) turns the view into a table, and `U` goes back to the view.

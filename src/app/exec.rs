@@ -178,6 +178,8 @@ impl<B: Backend> App<B> {
                 });
             }
             "expand-col" => self.expand()?,
+            "freeze-col" => self.freeze_col(false)?,
+            "freeze-col-replace" => self.freeze_col(true)?,
             "set-format" => {
                 let (i, c) = (self.ci()?, self.col()?);
                 if !matches!(c.kind(), Kind::Date | Kind::Int | Kind::Float | Kind::Currency) {
@@ -292,7 +294,7 @@ impl<B: Backend> App<B> {
                 let e = resolve_names(&self.sh().cols, &e);
                 self.select(if un { "false" } else { "true" }, &format!("({e})"))?;
             }
-            "open-selected" | "open-selected-copy" | "open-copy" => {
+            "open-selected" | "open-selected-view" | "open-copy" => {
                 let all = cmd == "open-copy";
                 if !all && self.sh().nsel == 0 {
                     return Err("no rows selected".into());
@@ -302,10 +304,10 @@ impl<B: Backend> App<B> {
                 let name = format!("{}_{}", s.name, if all { "copy" } else { "selected" });
                 let (cols, history, src) = (s.cols.clone(), s.history.clone(), s.table.clone());
                 let kind = SheetKind::Data { source: None };
-                if cmd == "open-selected" {
+                if cmd == "open-selected-view" {
                     let select = format!("{}{w}", copy_select(&src.name));
                     self.push_view("opening", name, select, kind, &cols, history, vec![src])?;
-                    self.msg("view of the selected rows: it follows their selection; z\" makes a copy instead");
+                    self.msg("view of the selected rows: it follows their selection");
                 } else {
                     let select = format!("{}{w}{}", copy_select(&src.name), src.order());
                     self.push_new("copying", name, select, kind, &cols, history)?;
