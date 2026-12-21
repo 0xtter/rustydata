@@ -91,11 +91,12 @@ impl<B: Backend> App<B> {
 
     /// Stored value of column `base` on the cursor row.
     pub(super) fn base_value(&self, base: &str) -> Res<Option<String>> {
-        let (t, r) = (self.t(), self.sh().cur_row);
-        if r >= self.sh().nrows {
+        let s = self.sh();
+        if s.cur_row >= s.nrows {
             return Err("no row".into());
         }
-        self.db.conn.query_row(&format!("SELECT CAST({} AS VARCHAR) FROM {t} WHERE rowid = {r}", q(base)), [], |x| x.get(0)).map_err(err)
+        let sql = format!("SELECT CAST({} AS VARCHAR) FROM {}", q(base), s.table.row(s.cur_row));
+        self.db.conn.query_row(&sql, [], |x| x.get(0)).map_err(err)
     }
 
     /// Displayed value of the cursor cell (works on views too).

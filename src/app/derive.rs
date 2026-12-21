@@ -85,7 +85,7 @@ impl<B: Backend> App<B> {
             SheetKind::Freq { src, src_cols, keys, names, .. } => {
                 let fsel: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{} AS __f{i}", q(n))).collect();
                 let cond: Vec<String> = keys.iter().enumerate().map(|(i, e)| format!("{e} IS NOT DISTINCT FROM f.__f{i}")).collect();
-                let which = if selected { q(SEL) } else { format!("rowid = {r}") };
+                let which = self.rows_cond(selected);
                 let select = format!(
                     "{} WHERE EXISTS (SELECT 1 FROM (SELECT {} FROM {t} WHERE {which}) f WHERE {}){}",
                     copy_select(&src.name),
@@ -105,9 +105,7 @@ impl<B: Backend> App<B> {
                 }
             }
             SheetKind::Functions { parent } => {
-                let get = |c: &str| -> Res<String> {
-                    self.db.conn.query_row(&format!("SELECT {} FROM {t} WHERE rowid = {r}", q(c)), [], |x| x.get(0)).map_err(err)
-                };
+                let get = |c: &str| self.cursor_value(c);
                 let (f, ty, signature) = (get("function")?, get("type")?, get("signature")?);
                 let parent = *parent;
                 self.sheets.pop();
@@ -117,7 +115,7 @@ impl<B: Backend> App<B> {
                 self.use_function(&f, &ty, !signature.ends_with("()"))
             }
             SheetKind::Extensions => {
-                let which = if selected { q(SEL) } else { format!("rowid = {r}") };
+                let which = self.rows_cond(selected);
                 let sql = format!("SELECT name, repository FROM {t} WHERE {which} ORDER BY rowid");
                 let picked: Vec<(String, String)> = {
                     let mut st = self.db.conn.prepare(&sql).map_err(err)?;
@@ -149,16 +147,13 @@ impl<B: Backend> App<B> {
                 }
             }
             SheetKind::Catalog => {
-                let get = |c: &str| -> Res<String> {
-                    self.db.conn.query_row(&format!("SELECT {} FROM {t} WHERE rowid = {r}", q(c)), [], |x| x.get(0)).map_err(err)
-                };
+                let get = |c: &str| self.cursor_value(c);
                 let (db, schema, name) = (get("database")?, get("schema")?, get("name")?);
                 let rel = format!("{}.{}.{}", q(&db), q(&schema), q(&name));
                 self.open_rel(name.clone(), rel, RelKind::Data, self.sh().history.clone(), !copy)
             }
             SheetKind::Columns { parent } => {
-                let i: String = self.db.conn.query_row(&format!("SELECT \"#\" FROM {t} WHERE rowid = {r}"), [], |x| x.get(0)).map_err(err)?;
-                let i: usize = i.parse().map_err(err)?;
+                let i: usize = self.cursor_value("#")?.parse().map_err(err)?;
                 let parent = *parent;
                 let p = self.sheets.iter().position(|s| s.id == parent).ok_or("its sheet is closed")?;
                 self.sheets.pop();
@@ -174,8 +169,7 @@ impl<B: Backend> App<B> {
                 Ok(())
             }
             SheetKind::Sheets => {
-                let id: String = self.db.conn.query_row(&format!("SELECT id FROM {t} WHERE rowid = {r}"), [], |x| x.get(0)).map_err(err)?;
-                let id: u64 = id.parse().map_err(err)?;
+                let id: u64 = self.cursor_value("id")?.parse().map_err(err)?;
                 self.sheets.pop();
                 let p = self.sheets.iter().position(|s| s.id == id).ok_or("that sheet is closed")?;
                 let s = self.sheets.remove(p);
@@ -192,7 +186,7 @@ impl<B: Backend> App<B> {
                 }
                 let names: Vec<String> = cols.iter().map(|c| lit(&c.name)).collect();
                 let values: Vec<String> = cols.iter().map(|c| format!("to_json({})", c.expr())).collect();
-                let row = if s.table.view { format!("(SELECT * FROM {t} LIMIT 1 OFFSET {r})") } else { format!("(SELECT * FROM {t} WHERE rowid = {r})") };
+                let row = s.table.row(r);
                 let select = format!(
                     "SELECT unnest([{}]) AS \"column\", unnest([{}]) AS value, false AS {} FROM {row}",
                     names.join(", "),

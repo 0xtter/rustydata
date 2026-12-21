@@ -357,14 +357,14 @@ impl<B: Backend> App<B> {
                 if cols.is_empty() {
                     return Err("no visible column".into());
                 }
-                let rows = if cmd == "syscopy-row" {
-                    if s.table.view { format!(" LIMIT 1 OFFSET {}", s.cur_row) } else { format!(" WHERE rowid = {}", s.cur_row) }
+                let from = if cmd == "syscopy-row" {
+                    s.table.row(s.cur_row)
                 } else if s.nsel == 0 {
                     return Err("no rows selected".into());
                 } else {
-                    format!(" WHERE {}{}", q(SEL), s.table.order())
+                    format!("{} WHERE {}{}", s.table.q(), q(SEL), s.table.order())
                 };
-                let select = format!("SELECT {} FROM {}{rows}", cols.join(", "), s.table.q());
+                let select = format!("SELECT {} FROM {from}", cols.join(", "));
                 // Rows as tab-separated text with a header; a column: one value per line.
                 let header = cmd != "syscopy-column";
                 let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
@@ -378,7 +378,7 @@ impl<B: Backend> App<B> {
                 self.msg(format!("copied {n} {} to the system clipboard", if cmd == "syscopy-column" { "values" } else { "rows" }));
             }
             "delete-row" | "delete-selected" => {
-                let w = if cmd == "delete-row" { format!("rowid = {}", self.sh().cur_row) } else { q(SEL) };
+                let w = self.rows_cond(cmd == "delete-selected");
                 if self.sh().nrows == 0 || (cmd == "delete-selected" && self.sh().nsel == 0) {
                     return Err("nothing to delete".into());
                 }
@@ -389,7 +389,7 @@ impl<B: Backend> App<B> {
                 self.msg(format!("deleted {d} rows"));
             }
             "yank-row" | "yank-selected" => {
-                let w = if cmd == "yank-row" { format!("rowid = {}", self.sh().cur_row) } else { q(SEL) };
+                let w = self.rows_cond(cmd == "yank-selected");
                 let n = self.yank(&w)?;
                 self.msg(format!("copied {n} rows"));
             }

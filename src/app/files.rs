@@ -140,7 +140,7 @@ impl<B: Backend> App<B> {
     /// loader. `with_options` asks for extra reader options first (zEnter).
     pub(super) fn dive_dir(&mut self, dir: &std::path::Path, selected: bool, with_options: bool) -> Res<()> {
         let s = self.sh();
-        let which = if selected { q(SEL) } else { format!("rowid = {}", s.cur_row) };
+        let which = self.rows_cond(selected);
         let sql = format!("SELECT name FROM {} WHERE {which} ORDER BY rowid", s.table.q());
         let names: Vec<String> = {
             let mut st = self.db.conn.prepare(&sql).map_err(err)?;

@@ -88,6 +88,11 @@ impl Table {
         q(&self.name)
     }
 
+    /// Row `r` alone, as a relation to read from: by rowid in a table, by position in a view.
+    pub fn row(&self, r: u64) -> String {
+        if self.view { format!("(SELECT * FROM {} LIMIT 1 OFFSET {r})", self.q()) } else { format!("(SELECT * FROM {} WHERE rowid = {r})", self.q()) }
+    }
+
     /// Clause keeping display order when reading the whole relation (views keep scan order).
     pub fn order(&self) -> &'static str {
         if self.view { "" } else { " ORDER BY rowid" }

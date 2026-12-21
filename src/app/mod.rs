@@ -219,6 +219,20 @@ impl<B: Backend> App<B> {
         Ok(self.sh().cols[self.ci()?].clone())
     }
 
+    /// Table column `col` of the cursor row, as text (empty for NULL); tables and views.
+    fn cursor_value(&self, col: &str) -> Res<String> {
+        let s = self.sh();
+        let sql = format!("SELECT CAST({} AS VARCHAR) FROM {}", q(col), s.table.row(s.cur_row));
+        let v: Option<String> = self.db.conn.query_row(&sql, [], |r| r.get(0)).map_err(err)?;
+        Ok(v.unwrap_or_default())
+    }
+
+    /// Condition for the rows a command works on: the selected ones, or the cursor row.
+    /// By rowid: for tables (commands that change rows turn a view into a table first).
+    fn rows_cond(&self, selected: bool) -> String {
+        if selected { q(SEL) } else { format!("rowid = {}", self.sh().cur_row) }
+    }
+
     fn body(&self) -> u64 {
         // menu bar, header, status line
         self.height.saturating_sub(3).max(1) as u64
