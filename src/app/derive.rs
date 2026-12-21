@@ -66,7 +66,7 @@ impl<B: Backend> App<B> {
         );
         let label: Vec<&str> = kcols.iter().map(|c| c.name.as_str()).collect();
         let name = format!("{}_{}_freq", s.name, label.join("_"));
-        let kind = SheetKind::Freq { src: s.table.clone(), src_cols: s.cols.clone(), keys: kcols.iter().map(|c| c.expr()).collect(), names: names[..k].to_vec() };
+        let kind = SheetKind::Freq { src: s.table.clone(), src_cols: s.cols.clone(), keys: kcols.iter().map(|c| c.expr()).collect(), names: names[..k].to_vec(), parent: s.id };
         self.push_new("counting", name, select, kind, &[], self.sh().history.clone())
     }
 
@@ -82,7 +82,7 @@ impl<B: Backend> App<B> {
                 let path = path.clone();
                 self.dive_dir(&path, selected, copy)
             }
-            SheetKind::Freq { src, src_cols, keys, names } => {
+            SheetKind::Freq { src, src_cols, keys, names, .. } => {
                 let fsel: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{} AS __f{i}", q(n))).collect();
                 let cond: Vec<String> = keys.iter().enumerate().map(|(i, e)| format!("{e} IS NOT DISTINCT FROM f.__f{i}")).collect();
                 let which = if selected { q(SEL) } else { format!("rowid = {r}") };
@@ -495,5 +495,36 @@ impl<B: Backend> App<B> {
         }
         cols.splice(at..at, new);
         self.push_new("unfurling", name, select, SheetKind::Data { source: None }, &cols, history)
+    }
+}
+
+impl<B: Backend> App<B> {
+    /// On a frequency sheet, the bins matching `cond` (just selected or unselected) pass their
+    /// selection on to the rows they count in the sheet they come from: selecting a bin selects
+    /// its rows, unselecting it unselects them, rows of other bins keep their selection. Returns
+    /// that sheet's name and selected count, None when this is not a frequency sheet.
+    pub(super) fn select_bin_rows(&mut self, cond: &str) -> Res<Option<(String, u64)>> {
+        let SheetKind::Freq { parent, keys, names, .. } = &self.sh().kind else { return Ok(None) };
+        let (parent, keys, names) = (*parent, keys.clone(), names.clone());
+        let Some(p) = self.sheets.iter().position(|s| s.id == parent) else { return Ok(None) };
+        if self.sheets[p].table.view {
+            return Err("the bins are selected, not their rows: the counted sheet is a view (g\" there makes a copy)".into());
+        }
+        let (freq, src, sel) = (self.t(), self.sheets[p].table.q(), q(SEL));
+        let fcols: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{} AS __f{i}", q(n))).collect();
+        // the keys are expressions over the counted sheet's columns: unqualified, they name its table
+        let on: Vec<String> = keys.iter().enumerate().map(|(i, e)| format!("{e} IS NOT DISTINCT FROM f.__f{i}")).collect();
+        let stmt = format!(
+            "UPDATE {src} SET {sel} = f.__s FROM (SELECT {}, {sel} AS __s FROM {freq} WHERE {cond}) f WHERE {};",
+            fcols.join(", "),
+            on.join(" AND ")
+        );
+        self.bg_exec("selecting rows", stmt.clone())?;
+        let n = count_sel(&self.db.conn, &self.sheets[p].table.name).map_err(err)?;
+        let s = &mut self.sheets[p];
+        s.history.push(stmt);
+        s.nsel = n;
+        s.cache = None;
+        Ok(Some((s.name.clone(), n)))
     }
 }

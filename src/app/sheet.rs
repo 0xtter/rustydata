@@ -5,7 +5,8 @@ use super::*;
 pub enum SheetKind {
     /// `source` is the relation it was loaded from, for reload.
     Data { source: Option<String> },
-    Freq { src: Rc<Table>, src_cols: Vec<Column>, keys: Vec<String>, names: Vec<String> },
+    /// `parent`: the sheet counted; selecting bins selects their rows there.
+    Freq { src: Rc<Table>, src_cols: Vec<Column>, keys: Vec<String>, names: Vec<String>, parent: u64 },
     Catalog,
     /// DuckDB extensions; Enter installs and loads one.
     Extensions,

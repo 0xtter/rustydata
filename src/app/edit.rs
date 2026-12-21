@@ -154,7 +154,11 @@ impl<B: Backend> App<B> {
         self.changed()?;
         let n = self.sh().nsel;
         let d = n as i64 - before as i64;
-        self.msg(format!("{} {} rows, {n} selected", if d >= 0 { "selected" } else { "unselected" }, d.abs()));
+        let mut m = format!("{} {} rows, {n} selected", if d >= 0 { "selected" } else { "unselected" }, d.abs());
+        if let Some((sheet, rows)) = self.select_bin_rows(cond)? {
+            m.push_str(&format!(" ({rows} rows selected in {sheet})"));
+        }
+        self.msg(m);
         Ok(())
     }
 

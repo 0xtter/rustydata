@@ -251,6 +251,9 @@ impl<B: Backend> App<B> {
                 self.db.conn.execute_batch(&stmt).map_err(err)?;
                 self.log(stmt);
                 self.changed()?;
+                if let Some((sheet, rows)) = self.select_bin_rows(&format!("rowid = {r}"))? {
+                    self.msg(format!("{rows} rows selected in {sheet}"));
+                }
                 self.shm().cur_row += 1;
             }
             "select-all" => self.select("true", "true")?,

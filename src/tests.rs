@@ -1450,3 +1450,56 @@ fn unfurl_columns_into_rows() {
     t.keys(&["zM"]);
     assert!(t.app.status.contains("nothing to unfurl"), "{}", t.app.status);
 }
+
+#[test]
+fn selecting_bins_selects_their_rows() {
+    let mut t = T::with_csv("freqsel");
+    // rows: alice Paris, bob Lyon, carol Paris, dave (no city), eve Lyon
+    t.goto("city");
+    t.keys(&["F"]);
+    assert_eq!(t.strs("city"), v(&["Lyon", "Paris", "NULL"]));
+    // s on the Paris bin selects alice and carol in people
+    t.keys(&["j", "s"]);
+    assert_eq!(t.app.status, "2 rows selected in people");
+    t.keys(&["q"]);
+    assert_eq!(t.sheet().name, "people");
+    assert_eq!(t.sheet().nsel, 2, "the selection stays after closing the frequency sheet");
+    t.keys(&["z|", "rowid IN (0, 2)", "Enter"]);
+    assert_eq!(t.sheet().nsel, 2, "exactly alice and carol");
+    // a row selected by hand is kept when another bin is unselected
+    t.keys(&["gk", "j", "s"]); // bob (Lyon)
+    assert_eq!(t.sheet().nsel, 3);
+    t.keys(&["F", "j", "u", "q"]); // unselect the Paris bin
+    assert_eq!(t.sheet().nsel, 1, "only bob is left");
+    // after a sort of people, bins still select the right rows (its current table)
+    t.goto("name");
+    t.keys(&["gu", "]"]);
+    t.goto("city");
+    t.keys(&["F", "|", "^ly", "Enter"]);
+    assert!(t.app.status.ends_with("(2 rows selected in people)"), "{}", t.app.status);
+    t.keys(&["q"]);
+    let sel: Vec<String> = {
+        let s = t.sheet();
+        let sql = format!("SELECT name FROM {} WHERE {} ORDER BY rowid", s.table.q(), crate::engine::q(crate::engine::SEL));
+        let mut st = t.app.db.conn.prepare(&sql).unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    assert_eq!(sel, v(&["eve", "bob"]), "sorted by name descending");
+    // gs / gu on the frequency sheet: all rows
+    t.keys(&["F", "gs", "q"]);
+    assert_eq!(t.sheet().nsel, 5);
+    t.keys(&["F", "gu", "q"]);
+    assert_eq!(t.sheet().nsel, 0);
+    // a frequency over two key columns
+    t.goto("amount");
+    t.keys(&["!"]);
+    t.goto("city");
+    t.keys(&["!", "gF", "/", "Paris", "Enter", "s", "q"]);
+    assert_eq!(t.sheet().nsel, 1, "one Paris row per amount bin");
+    // the counted sheet closed: selecting bins still works on the frequency sheet itself
+    t.keys(&["gu", "F", "S", "Enter"]); // people (first in the list) back on top
+    assert_eq!(t.sheet().name, "people");
+    t.keys(&["q", "s"]); // close people: the frequency sheet is left
+    assert!(t.sheet().name.ends_with("_freq"), "{}", t.sheet().name);
+    assert_eq!(t.sheet().nsel, 1, "{}", t.app.status);
+}

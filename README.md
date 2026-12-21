@@ -50,6 +50,8 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
   other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
 - **Multiline**: `v` toggles rows that grow to show whole cell contents.
+- **Frequency selection**: selecting rows (bins) in a frequency sheet (`F`) selects the rows they count
+  in the sheet below, unselecting them unselects those rows; it stays when the frequency sheet is closed.
 - **Unfurl** (`zM`): the cursor column into rows, in a new sheet: one row per item
   of a list or JSON array (`<col>_item`), or per key of a JSON object or struct (`<col>_key`,
   `<col>_value`), the other columns repeated.
