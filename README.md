@@ -22,6 +22,11 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
   (x86-64, arm64...). To run on another distro, build on the oldest one you need.
 
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
+  Entries with `›` open a submenu (`Enter` or `→`; `←` goes back). The **Ext** menu groups the
+  loaded extensions' functions by extension, then by DuckDB's function category.
+- **History**: in any prompt (SQL, new column, search...), `↑`/`↓` recall earlier entries of that
+  prompt. They are kept in `~/.local/state/rustydata/history` between runs.
+- **Move columns**: `Shift+←`/`Shift+→` (or `H`/`L`).
 - **Keys** follow VisiData: `hjkl`, `[` `]` sort, `F` frequency, `s/t/u` select, `"` open selection,
   `e` edit, `Enter` dive, `^S` save, `q` quit...
 - **SQL instead of Python**: `=` (new column) and `z|` (select where) take DuckDB SQL expressions.

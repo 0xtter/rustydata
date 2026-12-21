@@ -54,7 +54,19 @@ impl<B: Backend> App<B> {
                     history.push(stmt.clone());
                 }
             }
-            let select = format!("SELECT *, false AS {} FROM ({sql})", q(SEL));
+            // A query over a sheet's table (SELECT * FROM t3...) already has the selection column:
+            // reset it rather than add a second one.
+            let has_sel = self
+                .db
+                .conn
+                .prepare(&format!("SELECT column_name FROM (DESCRIBE {sql})"))
+                .and_then(|mut s| s.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>())
+                .is_ok_and(|cols| cols.iter().any(|c| c == SEL));
+            let select = if has_sel {
+                format!("SELECT * REPLACE (false AS {s}) FROM ({sql})", s = q(SEL))
+            } else {
+                format!("SELECT *, false AS {} FROM ({sql})", q(SEL))
+            };
             self.push_new("querying", "query".into(), select, SheetKind::Data { source: None }, &[], history)
         } else {
             self.run_statement(&sql)?;

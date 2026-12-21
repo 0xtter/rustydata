@@ -90,8 +90,13 @@ pub fn scroll_to_cursor(text: &str, pos: usize, room: usize, g: &Glyphs) -> (Str
 
 pub fn keyname(k: &KeyEvent) -> Option<String> {
     let alt = k.modifiers.contains(KeyModifiers::ALT);
+    let shift = k.modifiers.contains(KeyModifiers::SHIFT);
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
     Some(match k.code {
+        KeyCode::Left if shift => "S-Left".into(),
+        KeyCode::Right if shift => "S-Right".into(),
+        KeyCode::Up if shift => "S-Up".into(),
+        KeyCode::Down if shift => "S-Down".into(),
         KeyCode::Char(c) if alt => format!("M-{c}"),
         KeyCode::Char(c) if ctrl => format!("^{}", c.to_ascii_uppercase()),
         KeyCode::Char(c) => c.to_string(),
@@ -244,7 +249,7 @@ impl<B: Backend> App<B> {
         let mut cat_x = vec![];
         for (i, (label, hot)) in categories().into_iter().enumerate() {
             cat_x.push(x);
-            let open = self.menu.map(|m| m.0) == Some(i);
+            let open = self.menu.as_ref().map(|m| m[0]) == Some(i);
             let base = if open { theme::accent() } else { theme::bar() };
             ops.push((x, 0, format!(" {label} "), base));
             if let Some(p) = label.to_lowercase().find(hot) {
@@ -269,11 +274,16 @@ impl<B: Backend> App<B> {
             let (shown, cx) = scroll_to_cursor(text, *pos, w.saturating_sub(lw + 1) as usize, g);
             ops.push((lw, status_y, shown, Style::new()));
             cursor = Some(Position::new((lw + cx as u16).min(w.saturating_sub(1)), status_y));
-        } else if let Some((c, i)) = self.menu {
-            let item = self.menu_items(c).swap_remove(i);
-            let what = match &item.act {
-                MenuAct::Cmd(cmd) => format!("{cmd}  [{}]", item.keys),
-                MenuAct::Functions(_) => "open the functions sheet: Enter on a function adds it as a column".into(),
+        } else if let Some(path) = self.menu.clone() {
+            let lists = self.menu_lists(&path);
+            let what = match lists.last().and_then(|l| l.get(*path.last().unwrap_or(&0))) {
+                Some(MenuNode::Sub(..)) => "Enter or Right: open this submenu, Left: back".to_string(),
+                Some(MenuNode::Item(it)) => match &it.act {
+                    MenuAct::Cmd(cmd) => format!("{cmd}  [{}]", it.keys),
+                    MenuAct::Functions(_) => "open the functions sheet: Enter on a function adds it as a column".into(),
+                    MenuAct::UseFunction { name, ty, .. } => format!("{ty} function {name}: Enter uses it on the cursor column"),
+                },
+                None => String::new(),
             };
             let msg = format!("{}  Enter run  Esc close    {what}", g.nav);
             ops.push((0, status_y, fit(&msg, w as usize, g), theme::dim()));
@@ -311,30 +321,73 @@ impl<B: Backend> App<B> {
             }
         }
 
-        // Open menu: a box under its category, drawn last so it covers the table.
-        if let Some((c, i)) = self.menu {
-            let owned = self.menu_items(c);
-            let items: Vec<(&str, &str)> = owned.iter().map(|m| (m.label.as_str(), m.keys.as_str())).collect();
-            let hw = items.iter().map(|(h, _)| h.width()).max().unwrap_or(0);
-            let kw = items.iter().map(|(_, k)| k.width()).max().unwrap_or(0);
-            let bw = (hw + kw + 5) as u16;
-            let bx = cat_x[c].min(w.saturating_sub(bw + 2));
-            let room = h.saturating_sub(4) as usize;
-            let first = i.saturating_sub(room.saturating_sub(1));
-            let shown = &items[first..items.len().min(first + room)];
+        // Open menu: one box per open level, each next to the entry it was opened from,
+        // drawn last so they cover the table.
+        if let Some(path) = self.menu.clone() {
+            let lists = self.menu_lists(&path);
             let border = Style::new().fg(Color::Blue);
             let [tl, tr, bl, br] = g.corners;
-            ops.push((bx, 1, format!("{tl}{}{tr}", g.hline.repeat(bw as usize)), border));
-            for (k, (help, keys)) in shown.iter().enumerate() {
-                let y = 2 + k as u16;
-                let sel = first + k == i;
-                let st = if sel { theme::accent() } else { Style::new() };
-                ops.push((bx, y, g.vline.into(), border));
-                ops.push((bx + 1, y, format!(" {help:<hw$}  "), st));
-                ops.push((bx + 1 + hw as u16 + 3, y, format!("{keys:>kw$}  "), if sel { st } else { theme::keys() }));
-                ops.push((bx + bw + 1, y, g.vline.into(), border));
+            struct MenuBox<'a> {
+                rows: Vec<(&'a str, String)>,
+                sel: usize,
+                hw: usize,
+                kw: usize,
+                bw: u16,
             }
-            ops.push((bx, 2 + shown.len() as u16, format!("{bl}{}{br}", g.hline.repeat(bw as usize)), border));
+            let boxes: Vec<MenuBox> = lists
+                .iter()
+                .enumerate()
+                .map(|(d, list)| {
+                    let rows: Vec<(&str, String)> = list
+                        .iter()
+                        .map(|n| match n {
+                            MenuNode::Item(it) => (it.label.as_str(), it.keys.clone()),
+                            MenuNode::Sub(l, _) => (l.as_str(), g.crumb.to_string()),
+                        })
+                        .collect();
+                    let hw = rows.iter().map(|(l, _)| l.width()).max().unwrap_or(0).min(w as usize / 2);
+                    let kw = rows.iter().map(|(_, k)| k.width()).max().unwrap_or(0);
+                    let sel = path.get(d + 1).copied().unwrap_or(0).min(list.len().saturating_sub(1));
+                    MenuBox { rows, sel, hw, kw, bw: (hw + kw + 5) as u16 }
+                })
+                .collect();
+            // When the levels don't fit side by side, leave out the outer ones: the deepest
+            // level, where the cursor is, stays visible.
+            let width_from = |s: usize| boxes[s..].iter().map(|b| b.bw + 2).sum::<u16>();
+            let mut skip = 0;
+            while skip + 1 < boxes.len() && width_from(skip) > w {
+                skip += 1;
+            }
+            // start under the category, shifted left as needed for the levels shown to fit
+            let mut bx = cat_x[path[0]].min(w.saturating_sub(width_from(skip)));
+            let mut by = 1u16;
+            for (d, b) in boxes.iter().enumerate() {
+                // as many rows as fit between the menu bar and the status line, moving up if needed
+                let need = b.rows.len().clamp(1, h.saturating_sub(4) as usize) as u16;
+                if by + need + 2 > status_y {
+                    by = status_y.saturating_sub(need + 2).max(1);
+                }
+                let first = b.sel.saturating_sub(need as usize - 1);
+                if d >= skip {
+                    bx = bx.min(w.saturating_sub(b.bw + 2));
+                    let (hw, kw) = (b.hw, b.kw);
+                    ops.push((bx, by, format!("{tl}{}{tr}", g.hline.repeat(b.bw as usize)), border));
+                    for (k, (label, keys)) in b.rows.iter().skip(first).take(need as usize).enumerate() {
+                        let y = by + 1 + k as u16;
+                        let on = first + k == b.sel;
+                        // the deepest level has the cursor; the levels above show the path to it
+                        let st = if on && d + 1 == boxes.len() { theme::accent() } else if on { theme::bar() } else { Style::new() };
+                        ops.push((bx, y, g.vline.into(), border));
+                        ops.push((bx + 1, y, format!(" {:<hw$}  ", fit(label, hw, g)), st));
+                        ops.push((bx + 1 + hw as u16 + 3, y, format!("{keys:>kw$}  "), if on { st } else { theme::keys() }));
+                        ops.push((bx + b.bw + 1, y, g.vline.into(), border));
+                    }
+                    ops.push((bx, by + 1 + need, format!("{bl}{}{br}", g.hline.repeat(b.bw as usize)), border));
+                    bx += b.bw + 2;
+                }
+                // the next level opens level with the selected entry
+                by += (b.sel - first) as u16;
+            }
         }
 
         let _ = self.term.draw(|f| {
@@ -358,6 +411,10 @@ impl<B: Backend> App<B> {
     pub(super) fn prompt(&mut self, label: &str, init: &str) -> Option<String> {
         let mut text: Vec<char> = init.chars().collect();
         let mut pos = text.len();
+        // Up/Down walk this prompt's history; `at == past.len()` is the line being typed.
+        let past = self.past(label);
+        let mut at = past.len();
+        let mut draft: Vec<char> = vec![];
         loop {
             let s: String = text.iter().collect();
             let before = text[..pos].iter().map(|c| c.len_utf8()).sum();
@@ -409,10 +466,25 @@ impl<B: Backend> App<B> {
                 KeyCode::Right => pos = (pos + 1).min(text.len()),
                 KeyCode::Home => pos = 0,
                 KeyCode::End => pos = text.len(),
+                KeyCode::Up | KeyCode::Char('p') if (k.code == KeyCode::Up || ctrl) && at > 0 => {
+                    if at == past.len() {
+                        draft = text.clone();
+                    }
+                    at -= 1;
+                    text = past[at].chars().collect();
+                    pos = text.len();
+                }
+                KeyCode::Down | KeyCode::Char('n') if (k.code == KeyCode::Down || ctrl) && at < past.len() => {
+                    at += 1;
+                    text = if at == past.len() { draft.clone() } else { past[at].chars().collect() };
+                    pos = text.len();
+                }
                 _ => {}
             }
         }
         self.prompt_line = None;
-        Some(text.into_iter().collect())
+        let entry: String = text.into_iter().collect();
+        self.remember(label, &entry);
+        Some(entry)
     }
 }

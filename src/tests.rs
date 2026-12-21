@@ -70,9 +70,16 @@ impl T {
                 "F10" => Some(KeyCode::F(10)),
                 _ => None,
             };
+            let shifted = match *tok {
+                "S-Left" => Some(KeyCode::Left),
+                "S-Right" => Some(KeyCode::Right),
+                _ => None,
+            };
             let mut q = self.input.borrow_mut();
             if let Some(code) = named {
                 q.push_back(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+            } else if let Some(code) = shifted {
+                q.push_back(Event::Key(KeyEvent::new(code, KeyModifiers::SHIFT)));
             } else if let Some(c) = tok.strip_prefix("M-") {
                 q.push_back(Event::Key(KeyEvent::new(KeyCode::Char(c.chars().next().unwrap()), KeyModifiers::ALT)));
             } else if tok.len() == 2 && tok.starts_with('^') {
@@ -623,15 +630,14 @@ fn bench() {
 
 #[test]
 fn menu_lists_every_command_once() {
-    use crate::app::MENU;
+    use crate::app::{menu_commands, MENU};
+    let all = menu_commands();
     for (_, cmd, _) in COMMANDS {
-        let n = MENU.iter().filter(|m| m.2.contains(cmd)).count();
-        assert_eq!(n, 1, "{cmd} is in {n} menu categories");
+        let n = all.iter().filter(|c| *c == cmd).count();
+        assert_eq!(n, 1, "{cmd} is {n} times in the menu");
     }
-    for m in MENU {
-        for cmd in m.2 {
-            assert!(COMMANDS.iter().any(|c| c.1 == *cmd), "menu has unknown {cmd}");
-        }
+    for cmd in &all {
+        assert!(COMMANDS.iter().any(|c| c.1 == *cmd), "menu has unknown {cmd}");
     }
     let hot: std::collections::HashSet<char> = MENU.iter().map(|m| m.1).collect();
     assert_eq!(hot.len(), MENU.len(), "hotkeys are unique");
@@ -644,7 +650,7 @@ fn menu_runs_commands() {
     t.goto("amount");
     // Alt+o opens Sort; second item is sort-desc
     t.keys(&["M-o"]);
-    assert_eq!(t.app.menu, Some((6, 0)));
+    assert_eq!(t.app.menu, Some(vec![6, 0]));
     assert!(t.screen().contains("sort descending by this column"), "{}", t.screen());
     t.keys(&["Down", "Enter"]);
     assert_eq!(t.app.menu, None);
@@ -662,12 +668,97 @@ fn menu_runs_commands() {
 }
 
 #[test]
+fn nested_submenus() {
+    use crate::app::MenuNode;
+    let mut t = T::with_csv("submenus");
+    t.goto("price");
+    // Column > Type > set type currency: down to "Type", in, down twice, run
+    t.keys(&["M-c"]);
+    let lists = t.app.menu_lists(t.app.menu.as_ref().unwrap());
+    assert_eq!(lists.len(), 1);
+    assert!(matches!(&lists[0][0], MenuNode::Sub(l, _) if l == "Show and hide"));
+    t.keys(&["Down", "Down", "Right"]);
+    assert_eq!(t.app.menu, Some(vec![3, 2, 0]));
+    let screen = t.screen();
+    assert!(screen.contains("Type") && screen.contains("set type integer"), "two boxes open:\n{screen}");
+    t.keys(&["Down", "Down", "Enter"]);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.strs("price")[0], "1200.5", "currency type applied");
+    // Left goes back up one level, Left at the top switches category
+    t.keys(&["M-c", "Down", "Right", "Left"]);
+    assert_eq!(t.app.menu, Some(vec![3, 1]));
+    t.keys(&["Left"]);
+    assert_eq!(t.app.menu, Some(vec![2, 0]));
+    // Enter on a submenu opens it too
+    t.keys(&["Esc", "M-r", "Down", "Enter"]);
+    assert_eq!(t.app.menu, Some(vec![4, 1, 0]));
+    // Right on an entry without a submenu (deep inside Row): the next category, Select
+    t.keys(&["Right"]);
+    assert_eq!(t.app.menu, Some(vec![5, 0]));
+}
+
+#[test]
+fn table_function_with_a_column_runs_per_row() {
+    // what Enter on a table function (like netquack's extract_query_parameters) prefills
+    let mut t = T::with_csv("tablefn");
+    t.goto("amount");
+    t.app.use_function("generate_series", "table", true).unwrap_err(); // the prompt sees no input: cancelled
+    t.keys(&[]);
+    t.input.borrow_mut().push_back(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    t.app.use_function("generate_series", "table", true).unwrap();
+    assert_eq!(t.sheet().name, "query");
+    assert_eq!(t.names(), v(&["name", "city", "amount", "price", "generate_series"]));
+    // generate_series(n) gives n + 1 rows: 11 + 4 + 8 + 8 + 2
+    assert_eq!(t.sheet().nrows, 33);
+    // and a query on a sheet's own table no longer clashes with the selection column
+    let table = t.app.sheets[0].table.name.clone();
+    t.keys(&["X", &format!("SELECT * FROM {table}"), "Enter"]);
+    assert_eq!(t.sheet().nrows, 5, "{}", t.app.status);
+    assert_eq!(t.names(), v(&["name", "city", "amount", "price"]));
+}
+
+#[test]
+fn prompt_history_and_persistence() {
+    let mut t = T::with_csv("history");
+    let file = t.dir.join("state/history");
+    t.app.load_history(file.clone());
+    t.keys(&["X", "SELECT 1 AS one", "Enter", "q"]);
+    t.keys(&["X", "SELECT 2 AS two", "Enter", "q"]);
+    // Up: the last query, Up again: the one before, Down: back to the newer one
+    t.keys(&["X", "Up", "Up", "Down", "Enter"]);
+    assert_eq!(t.names(), v(&["two"]));
+    t.keys(&["q", "X", "Up", "Up", "Enter"]);
+    assert_eq!(t.names(), v(&["one"]));
+    // Down past the newest entry gives back what was typed
+    t.keys(&["q", "X", "SELECT 3 AS th", "Up", "Down", "ree", "Enter"]);
+    assert_eq!(t.names(), v(&["three"]));
+    // each prompt has its own history; it is kept in the file for the next run
+    t.keys(&["q", "=", "amount + 1", "Enter"]);
+    let mut again = T::with_csv("history2");
+    again.app.load_history(file);
+    again.keys(&["X", "Up", "Enter"]);
+    assert_eq!(again.names(), v(&["three"]));
+    again.keys(&["q", "=", "Up", "Enter"]);
+    assert!(again.names().contains(&"amount + 1".to_string()), "{:?}", again.names());
+}
+
+#[test]
+fn shift_arrows_move_columns() {
+    let mut t = T::with_csv("shiftmove");
+    t.keys(&["S-Right"]);
+    assert_eq!(t.names(), v(&["city", "name", "amount", "price"]));
+    assert_eq!(t.sheet().cur_col, 1, "the cursor follows the column");
+    t.keys(&["S-Right", "S-Left", "S-Left"]);
+    assert_eq!(t.names(), v(&["name", "city", "amount", "price"]));
+}
+
+#[test]
 fn backspace_menu_does_not_inherit_row_colors() {
     use ratatui::style::Color;
     let mut t = T::with_csv("menucolor");
     // cursor on row 0 (screen row 2) has the gray band; the menu box covers it
     t.keys(&["Bksp"]);
-    assert_eq!(t.app.menu, Some((0, 0)));
+    assert_eq!(t.app.menu, Some(vec![0, 0]));
     let buf = t.app.term.backend().buffer().clone();
     let row: String = (0..buf.area.width).map(|x| buf[(x, 3)].symbol()).collect();
     assert!(row.contains("save this sheet"), "{row}");
@@ -884,6 +975,13 @@ fn community_extension_netquack() {
     t.keys(&["q", "=", "extract_domain('https://www.' || lower(name) || '.co.uk/x')", "Enter"]);
     let c = t.names()[1].clone();
     assert_eq!(t.strs(&c)[0], "alice.co.uk");
+    // a netquack table function on a column: one row per query parameter of each URL
+    let p = t.file("urls.csv", "url\nhttps://a.com/x?id=1&q=hi\nhttps://b.org/?k=v\n");
+    t.app.open(&p).unwrap();
+    t.input.borrow_mut().push_back(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    t.app.use_function("extract_query_parameters", "table", true).unwrap();
+    assert_eq!(t.sheet().nrows, 3, "{}", t.app.status);
+    assert_eq!(t.strs("url")[2], "https://b.org/?k=v");
 }
 
 #[test]
@@ -983,43 +1081,6 @@ fn cell_and_system_clipboard() {
     assert!(t.app.status.contains("exit 3"), "{}", t.app.status);
 }
 
-#[test]
-fn ext_menu_and_functions_sheet() {
-    use crate::app::{categories, MenuAct};
-    let mut t = T::with_csv("functions");
-    let ext = categories().iter().position(|c| c.0 == "Ext").unwrap();
-    t.keys(&["M-x"]);
-    assert_eq!(t.app.menu, Some((ext, 0)));
-    let items = t.app.menu_items(ext);
-    assert_eq!(items[0].label, "all functions");
-    assert!(items.iter().any(|i| i.label.starts_with("core_functions functions")), "{:?}", items.iter().map(|i| &i.label).collect::<Vec<_>>());
-    assert!(matches!(items.last().unwrap().act, MenuAct::Cmd("load-extension")));
-    // all functions, find upper, Enter: back on the data with = prefilled on the cursor column
-    t.keys(&["Enter"]);
-    assert_eq!(t.sheet().name, "all_functions");
-    assert!(t.sheet().nrows > 300, "{}", t.sheet().nrows);
-    assert_eq!(t.names(), v(&["function", "extension", "type", "signature", "returns", "description", "examples"]));
-    t.keys(&["/", "^upper$", "Enter"]);
-    let r = t.sheet().cur_row as usize;
-    assert_eq!(t.strs("signature")[r], "upper(string VARCHAR)");
-    t.keys(&["Enter", "Enter"]);
-    assert_eq!(t.sheet().name, "people");
-    assert_eq!(t.strs("upper(\"name\")")[0], "ALICE");
-    // an aggregate opens a query
-    t.goto("amount");
-    t.keys(&["M-x", "Enter", "/", "^max$", "Enter", "Enter", "Enter"]);
-    assert_eq!(t.sheet().name, "query");
-    assert_eq!(t.col(&t.names()[0]), vec![Some("10".to_string())]);
-    // one extension's functions
-    t.keys(&["q", "M-x"]);
-    let json = t.app.menu_items(ext).iter().position(|i| i.label.starts_with("core_functions functions")).unwrap();
-    for _ in 0..json {
-        t.keys(&["Down"]);
-    }
-    t.keys(&["Enter"]);
-    assert_eq!(t.sheet().name, "core_functions_functions");
-    assert!(t.strs("extension").iter().all(|e| e == "core_functions"));
-}
 
 #[test]
 fn json_column_expand_and_open_cell() {
@@ -1108,4 +1169,46 @@ fn row_view_keeps_nested_values_openable() {
     // a text value holding JSON opens too (unwrapped once)
     t.keys(&["q", "Enter", "gj", "l", "z", "Enter"]);
     assert_eq!((t.strs("key"), t.strs("value")), (v(&["a"]), v(&["1"])));
+}
+#[test]
+fn ext_menu_and_functions_sheet() {
+    use crate::app::{categories, MenuAct, MenuNode};
+    let mut t = T::with_csv("functions");
+    let ext = categories().iter().position(|c| c.0 == "Ext").unwrap();
+    t.keys(&["M-x"]);
+    assert_eq!(t.app.menu, Some(vec![ext, 0]));
+    let items = t.app.menu_items(ext);
+    assert_eq!(items[0].label(), "all functions (as a sheet)");
+    assert!(matches!(items.last().unwrap(), MenuNode::Item(i) if matches!(i.act, MenuAct::Cmd("load-extension"))));
+    // extension > category > function
+    let core = items.iter().position(|i| i.label().starts_with("core_functions (")).expect("core_functions in the Ext menu");
+    let MenuNode::Sub(_, children) = &items[core] else { panic!("extension is a submenu") };
+    assert_eq!(children[0].label(), "all core_functions functions (as a sheet)");
+    let MenuNode::Sub(cat, funcs) = &children[1] else { panic!("categories are submenus") };
+    assert!(cat.ends_with(')'), "{cat}");
+    assert!(funcs.iter().all(|f| matches!(f, MenuNode::Item(i) if matches!(i.act, MenuAct::UseFunction { .. }))));
+    // all functions as a sheet, find upper, Enter: back on the data with = prefilled
+    t.keys(&["Enter"]);
+    assert_eq!(t.sheet().name, "all_functions");
+    assert!(t.sheet().nrows > 300, "{}", t.sheet().nrows);
+    assert_eq!(t.names(), v(&["function", "extension", "type", "signature", "returns", "description", "examples"]));
+    t.keys(&["/", "^upper$", "Enter"]);
+    let r = t.sheet().cur_row as usize;
+    assert_eq!(t.strs("signature")[r], "upper(string VARCHAR)");
+    t.keys(&["Enter", "Enter"]);
+    assert_eq!(t.sheet().name, "people");
+    assert_eq!(t.strs("upper(\"name\")")[0], "ALICE");
+    // an aggregate opens a query
+    t.goto("amount");
+    t.keys(&["M-x", "Enter", "/", "^max$", "Enter", "Enter", "Enter"]);
+    assert_eq!(t.sheet().name, "query");
+    assert_eq!(t.col(&t.names()[0]), vec![Some("10".to_string())]);
+    // one extension's functions, through its submenu
+    t.keys(&["q", "M-x"]);
+    for _ in 0..core {
+        t.keys(&["Down"]);
+    }
+    t.keys(&["Right", "Enter"]);
+    assert_eq!(t.sheet().name, "core_functions_functions");
+    assert!(t.strs("extension").iter().all(|e| e == "core_functions"));
 }

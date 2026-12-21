@@ -13,18 +13,21 @@ use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthStr;
 
 mod clipboard; // system clipboard
-mod commands; // command table, menu
+mod commands; // command table
 mod derive; // new sheets from a sheet: frequency, dive, pivot, melt, join, functions
 mod draw; // screen drawing, prompt line, key names
 mod edit; // editing cells, rows and columns; selection; JSON expand
 mod exec; // the command dispatcher
 mod files; // opening and saving files
+mod history; // prompt history, kept between runs
+mod menu; // the menu bar and its submenus
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
 mod table_ops; // background queries, creating tables and views, undo snapshots
 mod theme; // colors and drawing characters
 
-pub use commands::{categories, command_for, MenuAct, COMMANDS};
+pub use commands::{command_for, COMMANDS};
+pub use menu::{categories, MenuAct, MenuNode};
 pub use draw::keyname;
 pub use sheet::{Sheet, SheetKind, Undo};
 pub use theme::{Glyphs, ASCII, UNICODE};
@@ -32,7 +35,7 @@ use commands::VIEW_OK;
 use draw::clean;
 // only the tests use these from outside their module
 #[cfg(test)]
-pub use {commands::MENU, draw::scroll_to_cursor, sql::split_sql};
+pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}, sql::split_sql};
 
 const UNDO_LIMIT: usize = 10;
 /// Published by DuckDB: every community extension with its downloads of the last week.
@@ -64,11 +67,15 @@ pub struct App<B: Backend> {
     busy: Option<String>,
     /// (label, text, cursor byte offset in text)
     pub(crate) prompt_line: Option<(String, String, usize)>,
-    /// Open menu: (category, item).
-    pub menu: Option<(usize, usize)>,
+    /// Open menu: [category, index in each open level...].
+    pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
-    /// Extensions with functions, for the Ext menu: (name, number of functions).
-    ext_list: Vec<(String, i64)>,
+    /// Functions of the loaded extensions, for the Ext menu.
+    ext_funcs: Vec<menu::ExtFunction>,
+    /// Prompt history per prompt label, oldest first.
+    history: std::collections::HashMap<String, Vec<String>>,
+    /// File the prompt history is kept in between runs (None: this run only).
+    pub history_path: Option<std::path::PathBuf>,
     /// Last cell copied with zy (None inside: a NULL).
     cell_clip: Option<Option<String>>,
     /// Commands for the system clipboard (RUSTYDATA_COPY / RUSTYDATA_PASTE); None: detected.
@@ -104,7 +111,9 @@ impl<B: Backend> App<B> {
             prompt_line: None,
             menu: None,
             glyphs: &UNICODE,
-            ext_list: vec![],
+            ext_funcs: vec![],
+            history: Default::default(),
+            history_path: None,
             cell_clip: None,
             clip_copy: None,
             clip_paste: None,
@@ -139,7 +148,7 @@ impl<B: Backend> App<B> {
         if key == "F10" || key == "Bksp" || self.menu_hotkey(key).is_some() {
             self.prefix.clear();
             self.refresh_ext_list();
-            self.menu = Some((self.menu_hotkey(key).unwrap_or(0), 0));
+            self.menu = Some(vec![self.menu_hotkey(key).unwrap_or(0), 0]);
             return;
         }
         // Prefixes: g, z, and gz (as in VisiData's gzy, gzp...).

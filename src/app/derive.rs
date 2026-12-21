@@ -104,27 +104,13 @@ impl<B: Backend> App<B> {
                 let get = |c: &str| -> Res<String> {
                     self.db.conn.query_row(&format!("SELECT {} FROM {t} WHERE rowid = {r}", q(c)), [], |x| x.get(0)).map_err(err)
                 };
-                let (f, ty) = (get("function")?, get("type")?);
+                let (f, ty, signature) = (get("function")?, get("type")?, get("signature")?);
                 let parent = *parent;
                 self.sheets.pop();
                 let p = self.sheets.iter().position(|s| s.id == parent).ok_or("the sheet the functions were opened from is closed")?;
                 let s = self.sheets.remove(p);
                 self.sheets.push(s);
-                let arg = self.col().map(|c| c.expr()).unwrap_or_default();
-                match ty.as_str() {
-                    "scalar" | "macro" => {
-                        let e = self.ask("new column = (SQL expression) ", &format!("{f}({arg})"))?;
-                        self.add_col_expr(e)
-                    }
-                    "aggregate" => {
-                        let sql = self.ask("SQL: ", &format!("SELECT {f}({arg}) FROM {}", self.t()))?;
-                        self.run_sql(&sql)
-                    }
-                    _ => {
-                        let sql = self.ask("SQL: ", &format!("FROM {f}()"))?;
-                        self.run_sql(&sql)
-                    }
-                }
+                self.use_function(&f, &ty, !signature.ends_with("()"))
             }
             SheetKind::Extensions => {
                 let which = if selected { q(SEL) } else { format!("rowid = {r}") };
@@ -356,5 +342,37 @@ impl<B: Backend> App<B> {
             }
         }
         self.push_new("joining", name, select, SheetKind::Data { source: None }, &kcols, history)
+    }
+}
+
+impl<B: Backend> App<B> {
+    /// Uses function `f` on the current sheet, prefilling a prompt with it applied to the cursor
+    /// column: a new column for a scalar function, a query for an aggregate or a table function.
+    /// `args`: the function takes parameters.
+    pub fn use_function(&mut self, f: &str, ty: &str, args: bool) -> Res<()> {
+        let arg = if args { self.col().map(|c| c.expr()).unwrap_or_default() } else { String::new() };
+        let t = self.t();
+        match ty {
+            "scalar" | "macro" => {
+                let e = self.ask("new column = (SQL expression) ", &format!("{f}({arg})"))?;
+                self.add_col_expr(e)
+            }
+            "aggregate" => {
+                let sql = self.ask("SQL: ", &format!("SELECT {f}({arg}) FROM {t}"))?;
+                self.run_sql(&sql)
+            }
+            // A table function returns rows. Given a column, it runs once per row of the sheet
+            // (a lateral join): the sheet's columns, then the function's.
+            _ if !arg.is_empty() => {
+                // in the sheet's row order (a view has no rowid, and keeps its scan order)
+                let order = if self.sh().table.view { "" } else { " ORDER BY s.rowid" };
+                let sql = self.ask("SQL: ", &format!("SELECT * FROM {t} AS s, {f}({arg}){order}"))?;
+                self.run_sql(&sql)
+            }
+            _ => {
+                let sql = self.ask("SQL: ", &format!("FROM {f}()"))?;
+                self.run_sql(&sql)
+            }
+        }
     }
 }

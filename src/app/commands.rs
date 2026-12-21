@@ -1,6 +1,4 @@
-//! The command table (keys, names, help), the menu bar and its keys.
-
-use super::*;
+//! The command table: keys, command names and help texts.
 
 /// (keystrokes separated by spaces, command, help)
 pub const COMMANDS: &[(&str, &str, &str)] = &[
@@ -35,8 +33,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("z_", "width-set", "set this column's width"),
     ("^", "rename-col", "rename this column"),
     ("=", "add-col-expr", "add a column computed by a SQL expression"),
-    ("H", "move-col-left", "move this column left"),
-    ("L", "move-col-right", "move this column right"),
+    ("H S-Left", "move-col-left", "move this column left (also Shift+Left)"),
+    ("L S-Right", "move-col-right", "move this column right (also Shift+Right)"),
     ("#", "type-int", "set type integer"),
     ("%", "type-float", "set type float"),
     ("$", "type-currency", "set type currency (strips symbols and separators)"),
@@ -117,47 +115,6 @@ pub fn command_for(keys: &str) -> Option<&'static str> {
     COMMANDS.iter().find(|(k, _, _)| k.split(' ').any(|k| k == keys)).map(|c| c.1)
 }
 
-/// Menu bar: (label, Alt+ hotkey, commands).
-pub const MENU: &[(&str, char, &[&str])] = &[
-    ("File", 'f', &["open-file", "save", "reload", "quit-sheet", "quit-all"]),
-    (
-        "Move",
-        'm',
-        &[
-            "go-down", "go-up", "go-left", "go-right", "page-down", "page-up", "go-top", "go-bottom", "go-leftmost", "go-rightmost", "go-row",
-            "go-col-number", "go-col-regex", "go-prev-value", "go-next-value", "go-prev-selected", "go-next-selected",
-        ],
-    ),
-    ("Search", 's', &["search-col", "search-col-back", "search-all", "search-all-back", "search-next", "search-prev"]),
-    (
-        "Column",
-        'c',
-        &[
-            "key-col", "hide-col", "unhide-cols", "rename-col", "add-col-expr", "move-col-left", "move-col-right", "type-int", "type-float",
-            "type-currency", "type-date", "type-string", "type-reset", "expand-col", "width-full", "width-full-all", "width-set", "add-aggregator",
-            "show-aggregate",
-        ],
-    ),
-    (
-        "Row",
-        'r',
-        &["edit-cell", "edit-selected", "add-row", "add-rows", "delete-row", "delete-selected", "yank-row", "yank-selected", "paste-after", "paste-before", "yank-cell", "paste-cell", "paste-cell-selected",
-            "syscopy-row", "syscopy-selected", "syscopy-cell", "syscopy-column", "syspaste-cell", "syspaste-selected"],
-    ),
-    (
-        "Select",
-        'l',
-        &[
-            "select-row", "toggle-row", "unselect-row", "select-all", "toggle-all", "unselect-all", "select-regex", "unselect-regex", "select-regex-all",
-            "unselect-regex-all", "select-equal", "select-equal-row", "select-expr", "unselect-expr", "open-selected", "open-selected-copy", "open-copy",
-        ],
-    ),
-    ("Sort", 'o', &["sort-asc", "sort-desc", "sort-add-asc", "sort-add-desc", "sort-keys-asc", "sort-keys-desc"]),
-    ("Data", 'd', &["freq-col", "freq-keys", "describe", "pivot", "melt", "join", "dive", "dive-copy", "dive-selected", "sql", "load-extension"]),
-    ("Sheet", 't', &["toggle-multiline", "columns-sheet", "sheets-sheet", "show-sql", "undo", "info"]),
-    ("Help", 'h', &["help"]),
-];
-
 /// Commands that work on a view sheet as is; any other one first turns the view into a table.
 pub(super) const VIEW_OK: &[&str] = &[
     "go-down", "go-up", "go-left", "go-right", "page-down", "page-up", "go-top", "go-bottom", "go-leftmost", "go-rightmost", "go-row",
@@ -168,95 +125,6 @@ pub(super) const VIEW_OK: &[&str] = &[
     "load-extension", "show-sql", "help", "quit-sheet", "quit-all", "yank-cell", "syscopy-row", "syscopy-cell", "syscopy-selected", "syscopy-column",
 ];
 
-pub enum MenuAct {
-    Cmd(&'static str),
-    /// Open the functions sheet, of one extension or all.
-    Functions(Option<String>),
-}
-
-pub struct MenuItem {
-    pub label: String,
-    pub keys: String,
-    pub act: MenuAct,
-}
-
-/// Menu bar categories: MENU, with the dynamic "Ext" category before Help.
-pub fn categories() -> Vec<(&'static str, char)> {
-    let mut c: Vec<(&'static str, char)> = MENU.iter().map(|m| (m.0, m.1)).collect();
-    c.insert(MENU.len() - 1, ("Ext", 'x'));
-    c
-}
-
 pub(super) fn command_info(cmd: &str) -> (&'static str, &'static str) {
     COMMANDS.iter().find(|c| c.1 == cmd).map(|c| (c.0, c.2)).unwrap_or(("", ""))
-}
-
-impl<B: Backend> App<B> {
-    /// Category opened by an Alt+letter key.
-    pub(super) fn menu_hotkey(&self, key: &str) -> Option<usize> {
-        let c = key.strip_prefix("M-")?.chars().next()?.to_ascii_lowercase();
-        categories().iter().position(|m| m.1 == c)
-    }
-
-    /// Items of menu category `c`; the Ext category lists the loaded extensions.
-    pub fn menu_items(&self, c: usize) -> Vec<MenuItem> {
-        let ext = MENU.len() - 1;
-        if c == ext {
-            let mut items = vec![MenuItem { label: "all functions".into(), keys: String::new(), act: MenuAct::Functions(None) }];
-            items.extend(self.ext_list.iter().map(|(e, n)| MenuItem {
-                label: format!("{e} functions ({n})"),
-                keys: String::new(),
-                act: MenuAct::Functions(Some(e.clone())),
-            }));
-            let (keys, _) = command_info("load-extension");
-            items.push(MenuItem { label: "list and load extensions".into(), keys: keys.into(), act: MenuAct::Cmd("load-extension") });
-            return items;
-        }
-        let m = if c < ext { c } else { c - 1 };
-        MENU[m].2.iter().map(|cmd| command_info(cmd)).zip(MENU[m].2).map(|((k, h), cmd)| MenuItem { label: h.into(), keys: k.into(), act: MenuAct::Cmd(cmd) }).collect()
-    }
-
-    /// Extensions that brought functions, with how many.
-    pub(super) fn refresh_ext_list(&mut self) {
-        let sql = "SELECT extension_name, count(DISTINCT function_name) FROM duckdb_functions() \
-                   WHERE coalesce(extension_name, '') <> '' GROUP BY 1 ORDER BY 1";
-        self.ext_list = self
-            .db
-            .conn
-            .prepare(sql)
-            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
-            .unwrap_or_default();
-    }
-
-    pub(super) fn menu_key(&mut self, key: &str) {
-        let Some((c, i)) = self.menu else { return };
-        let n = self.menu_items(c).len();
-        let cats = categories().len();
-        self.menu = match key {
-            "Left" | "h" => Some(((c + cats - 1) % cats, 0)),
-            "Right" | "l" | "Tab" => Some(((c + 1) % cats, 0)),
-            "Up" | "k" => Some((c, (i + n - 1) % n)),
-            "Down" | "j" => Some((c, (i + 1) % n)),
-            "Home" => Some((c, 0)),
-            "End" => Some((c, n - 1)),
-            "Enter" => {
-                self.menu = None;
-                match self.menu_items(c).swap_remove(i).act {
-                    MenuAct::Cmd(cmd) => self.run_cmd(cmd),
-                    MenuAct::Functions(ext) => {
-                        self.status.clear();
-                        if let Err(e) = self.open_functions(ext.as_deref()) {
-                            self.error(e);
-                        }
-                    }
-                }
-                return;
-            }
-            "Esc" | "q" | "F10" | "Bksp" | "^C" => None,
-            k => match self.menu_hotkey(k) {
-                Some(c) => Some((c, 0)),
-                None => self.menu,
-            },
-        };
-    }
 }

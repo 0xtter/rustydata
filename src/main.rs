@@ -78,7 +78,13 @@ fn main() {
     app.clip_copy = std::env::var("RUSTYDATA_COPY").ok().filter(|c| !c.is_empty());
     app.clip_paste = std::env::var("RUSTYDATA_PASTE").ok().filter(|c| !c.is_empty());
     let mut errors = vec![];
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/state")));
+    if let Some(dir) = state {
+        app.load_history(dir.join("rustydata/history"));
+    }
+    let config =std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")));
     if let Some(init) = config.map(|c| c.join("rustydata/init.sql")).filter(|p| p.exists()) {
