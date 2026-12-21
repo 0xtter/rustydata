@@ -169,8 +169,7 @@ impl<B: Backend> App<B> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let mut stmts = split_sql(&text);
         let last = stmts.pop().ok_or("the script is empty")?;
-        let first = last.split_whitespace().next().unwrap_or("").to_lowercase();
-        if !["select", "from", "with", "values", "table", "pivot", "unpivot", "summarize", "describe", "show"].contains(&first.as_str()) {
+        if !is_query(&last) {
             return Err("the script must end with a query: its result opens as a sheet".into());
         }
         let home: String = self.db.conn.query_row("SELECT current_database()", [], |r| r.get(0)).map_err(err)?;

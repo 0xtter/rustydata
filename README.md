@@ -21,6 +21,12 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - A build runs on the distro it was built on and newer ones, for the CPU it was built on
   (x86-64, arm64...). To run on another distro, build on the oldest one you need.
 
+- **Remote files and databases**: `rustydata s3://bucket/logs/2026.parquet`, `https://...csv`, `gs://`, `r2://`,
+  `hf://`, `az://` (credentials from the usual chain: environment, `~/.aws` with `AWS_PROFILE`, `az login`);
+  `postgres://user@host/db`, `mysql://...`, `md:db` attach the database. DuckDB installs the extension it
+  needs on first use. A remote Parquet file opens as a view (only what is shown is fetched).
+- **Queries from the command line**: `rustydata -q "FROM 's3://b/*.parquet' WHERE status >= 500"` opens
+  the result as a sheet; `-q` is repeatable, and a statement (`ATTACH`, `SET`, `CREATE SECRET`) runs first.
 - **Command palette**: `Space`, then a few letters of a command's name or description; `Enter` runs it.
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
   Entries with `›` open a submenu (`Enter` or `→`; `←` goes back). The **Ext** menu groups the

@@ -43,6 +43,10 @@ pub trait Loader {
     fn name(&self) -> &'static str;
     /// Lowercase extensions (without dot) this loader handles.
     fn extensions(&self) -> &'static [&'static str];
+    /// URL schemes this loader handles (`postgres` for `postgres://...`), checked before extensions.
+    fn schemes(&self) -> &'static [&'static str] {
+        &[]
+    }
     fn open(&self, conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relation>, String>;
 }
 
@@ -104,6 +108,7 @@ impl Loader for Reader {
 struct Attach {
     name: &'static str,
     exts: &'static [&'static str],
+    schemes: &'static [&'static str],
     /// `TYPE` given to ATTACH, None for a DuckDB file.
     ty: Option<&'static str>,
 }
@@ -118,6 +123,9 @@ impl Loader for Attach {
     }
     fn extensions(&self) -> &'static [&'static str] {
         self.exts
+    }
+    fn schemes(&self) -> &'static [&'static str] {
+        self.schemes
     }
     fn open(&self, conn: &Connection, path: &str, _: &Options) -> Result<Vec<Relation>, String> {
         let n = ATTACH_N.with(|c| {
@@ -154,13 +162,60 @@ pub fn registry() -> Vec<Box<dyn Loader>> {
         Box::new(Reader { name: "json", exts: &["json", "jsonl", "ndjson"], func: "read_json", args: no_args }),
         Box::new(Reader { name: "parquet", exts: &["parquet", "pq"], func: "read_parquet", args: no_args }),
         Box::new(Reader { name: "xlsx", exts: &["xlsx"], func: "read_xlsx", args: no_args }),
-        Box::new(Attach { name: "duckdb", exts: &["duckdb", "ddb", "db"], ty: None }),
-        Box::new(Attach { name: "sqlite", exts: &["sqlite", "sqlite3"], ty: Some("sqlite") }),
+        Box::new(Attach { name: "duckdb", exts: &["duckdb", "ddb", "db"], schemes: &[], ty: None }),
+        Box::new(Attach { name: "sqlite", exts: &["sqlite", "sqlite3"], schemes: &["sqlite"], ty: Some("sqlite") }),
+        // databases on a server, through DuckDB's postgres, mysql and motherduck extensions
+        Box::new(Attach { name: "postgres", exts: &[], schemes: &["postgres", "postgresql"], ty: Some("postgres") }),
+        Box::new(Attach { name: "mysql", exts: &[], schemes: &["mysql"], ty: Some("mysql") }),
+        Box::new(Attach { name: "motherduck", exts: &[], schemes: &["md", "motherduck"], ty: None }),
     ]
 }
 
 /// Extension used to pick a loader: lowercase, compression suffix removed.
+/// Schemes of remote files that DuckDB reads itself (httpfs, azure; installed on first use): the
+/// file's extension still picks the reader.
+const REMOTE: &[&str] = &["s3", "s3a", "s3n", "gs", "gcs", "r2", "http", "https", "hf", "az", "azure", "abfss"];
+
+/// The URL scheme of a path, lowercase: `s3` for `s3://bucket/x`, `md` for `md:db`.
+pub fn scheme(path: &str) -> Option<String> {
+    let (s, rest) = path.split_once(':')?;
+    // more than one letter: not a Windows drive (C:\...)
+    let named = s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '+');
+    (named && (rest.starts_with("//") || s.eq_ignore_ascii_case("md"))).then(|| s.to_lowercase())
+}
+
+pub fn is_remote(path: &str) -> bool {
+    scheme(path).is_some_and(|s| REMOTE.contains(&s.as_str()))
+}
+
+/// A path without its URL query or fragment (`?versionId=...`).
+fn strip_query(path: &str) -> &str {
+    if is_remote(path) { path.split(['?', '#']).next().unwrap_or(path) } else { path }
+}
+
+/// S3 and Azure credentials from their usual chain (environment variables, ~/.aws with
+/// AWS_PROFILE, az login...), set up once per session. None when there is nothing to set up or it
+/// fails: the read then goes without credentials (public data), and an access error shows if any.
+fn credentials(conn: &Connection, scheme: &str) -> Option<String> {
+    let (ty, name) = match scheme {
+        "s3" | "s3a" | "s3n" => ("s3", "__rd_s3"),
+        "az" | "azure" | "abfss" => ("azure", "__rd_azure"),
+        _ => return None,
+    };
+    let have: i64 = conn.query_row(&format!("SELECT count(*) FROM duckdb_secrets() WHERE type = {}", lit(ty)), [], |r| r.get(0)).unwrap_or(0);
+    if have > 0 {
+        return None;
+    }
+    let profile = match std::env::var("AWS_PROFILE") {
+        Ok(p) if ty == "s3" && !p.is_empty() => format!(", PROFILE {}", lit(&p)),
+        _ => String::new(),
+    };
+    let stmt = format!("CREATE SECRET IF NOT EXISTS {name} (TYPE {ty}, PROVIDER credential_chain{profile});");
+    conn.execute_batch(&stmt).ok().map(|()| stmt)
+}
+
 pub fn extension(path: &str) -> String {
+    let path = strip_query(path);
     let file = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let file = ["gz", "zst"].iter().fold(file, |f, c| f.strip_suffix(&format!(".{c}")).map(str::to_string).unwrap_or(f));
     file.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default()
@@ -182,19 +237,31 @@ pub fn open(conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relatio
             format!("unknown filetype {ft} (known: {})", names.join(", "))
         })?,
         None => {
+            // a URL scheme first (postgres://...), else the extension (also of a remote file)
+            let by_scheme = scheme(path).and_then(|s| loaders.iter().find(|l| l.schemes().contains(&s.as_str())));
             let ext = extension(path);
             // Unknown extensions go to the CSV reader, whose sniffer also handles plain text.
-            loaders.iter().find(|l| l.extensions().contains(&ext.as_str())).unwrap_or(&loaders[0])
+            by_scheme.or_else(|| loaders.iter().find(|l| l.extensions().contains(&ext.as_str()))).unwrap_or(&loaders[0])
         }
     };
     let mut rels = loader.open(conn, path, opts)?;
     if from_stdin {
         rels.iter_mut().for_each(|r| r.title = "stdin".into());
     }
+    if is_remote(path) {
+        let setup = scheme(path).and_then(|s| credentials(conn, &s));
+        for r in &mut rels {
+            r.setup.extend(setup.clone());
+            // Remote Parquet: a view, DuckDB fetches only the parts it reads. A remote CSV or
+            // JSON is copied: a view would download it again on every scroll.
+            r.lazy = loader.name() == "parquet";
+        }
+    }
     Ok(rels)
 }
 
 fn title_of(path: &str) -> String {
+    let path = strip_query(path);
     let file = path.rsplit('/').next().unwrap_or(path);
     file.split('.').next().filter(|s| !s.is_empty()).unwrap_or(file).to_string()
 }
@@ -202,6 +269,20 @@ fn title_of(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn url_schemes() {
+        assert_eq!(scheme("s3://bucket/logs/a.parquet").as_deref(), Some("s3"));
+        assert_eq!(scheme("HTTPS://x.org/a.csv").as_deref(), Some("https"));
+        assert_eq!(scheme("md:my_db").as_deref(), Some("md"));
+        assert_eq!(scheme("C:\\data\\a.csv"), None);
+        assert_eq!(scheme("data/a:b.csv"), None);
+        assert!(is_remote("gs://b/x.csv") && !is_remote("postgres://h/db") && !is_remote("a.csv"));
+        assert_eq!(extension("s3://b/x.parquet?versionId=3"), "parquet");
+        assert_eq!(title_of("https://x.org/sales.csv.gz?t=1"), "sales");
+        let pg = registry().into_iter().find(|l| l.schemes().contains(&"postgresql")).map(|l| l.name());
+        assert_eq!(pg, Some("postgres"));
+    }
 
     #[test]
     fn sniff_piped_data() {

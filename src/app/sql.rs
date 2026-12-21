@@ -11,8 +11,7 @@ impl<B: Backend> App<B> {
         if first.is_empty() {
             return Err("no SQL given".into());
         }
-        const QUERY: &[&str] = &["select", "from", "with", "values", "table", "pivot", "unpivot", "summarize", "describe", "show"];
-        if QUERY.contains(&first.as_str()) {
+        if is_query(&sql) {
             let mut history = self.setup.clone();
             for stmt in self.sheets.iter().flat_map(|s| s.history.iter()) {
                 if !history.contains(stmt) {
@@ -169,4 +168,10 @@ fn sheet_view_sql(s: &Sheet) -> Option<String> {
     }
     let cols: Vec<String> = s.cols.iter().map(|c| c.aliased()).collect();
     Some(format!("CREATE OR REPLACE TEMP VIEW {} AS SELECT {} FROM {}{};", q(&s.name), cols.join(", "), s.table.q(), s.table.order()))
+}
+
+/// Whether SQL is a query (its result can open as a sheet) rather than a statement.
+pub fn is_query(sql: &str) -> bool {
+    let first = sql.split_whitespace().next().unwrap_or("").to_lowercase();
+    ["select", "from", "with", "values", "table", "pivot", "unpivot", "summarize", "describe", "show", "("].contains(&first.as_str())
 }

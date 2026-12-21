@@ -8,10 +8,19 @@ use app::{App, Ev};
 use ratatui::crossterm::event;
 use std::io::IsTerminal;
 
+/// What to open, in the order given on the command line.
+enum Source {
+    File(String),
+    /// `-q`: a query opens as a sheet; a statement (ATTACH, SET...) runs first.
+    Sql(String),
+}
+
 const USAGE: &str = "usage: rustydata [options] [file ...]
 
 Opens csv, tsv, json/jsonl, parquet, xlsx, duckdb and sqlite files (also .gz/.zst,
-globs like 'logs/*.csv' and URLs DuckDB can read). Reads stdin when piped.
+globs like 'logs/*.csv'), remote files (s3://, gs://, r2://, http(s)://, hf://, az://: credentials
+from the usual chain, AWS_PROFILE...) and databases (postgres://, mysql://, md:). Reads stdin
+when piped.
 With no file, lists the current directory (Enter opens a file or folder).
 
 options:
@@ -21,6 +30,8 @@ options:
       --reader-opts S   extra DuckDB reader arguments, e.g. \"all_varchar=true\"
       --ascii           draw with plain ASCII characters only
       --no-mouse        leave the mouse to the terminal (to select text)
+  -q, --query SQL       open the result of a DuckDB query as a sheet (repeatable); a statement
+                        such as ATTACH or SET runs before the files and queries
   -x, --extension NAME  install and load a DuckDB extension, core or community
                         (repeatable), e.g. -x netquack
   -h, --help            this help; press ^H or F1 inside for the commands
@@ -33,7 +44,7 @@ terminal (OSC 52, copy only). Set RUSTYDATA_COPY / RUSTYDATA_PASTE to use other 
 
 fn main() {
     let mut opts = loader::Options::default();
-    let mut files = vec![];
+    let mut sources: Vec<Source> = vec![];
     let mut ascii = false;
     let mut mouse = true;
     let mut extensions = vec![];
@@ -58,13 +69,16 @@ fn main() {
             "--ascii" => ascii = true,
             "--no-mouse" => mouse = false,
             "-x" | "--extension" => extensions.push(val(&a)),
+            "-q" | "--query" => sources.push(Source::Sql(val(&a))),
             f if f.starts_with('-') && f != "-" => fail(&format!("unknown option {f}")),
-            f => files.push(f.to_string()),
+            f => sources.push(Source::File(f.to_string())),
         }
     }
-    if files.is_empty() {
+    // nothing that opens a sheet (no file, no query: maybe only statements)
+    let opens = |s: &Source| matches!(s, Source::File(_)) || matches!(s, Source::Sql(q) if app::is_query(q));
+    if !sources.iter().any(opens) {
         // no file: the current directory; piped input: stdin
-        files.push(if std::io::stdin().is_terminal() { ".".into() } else { "-".into() });
+        sources.push(Source::File(if std::io::stdin().is_terminal() { ".".into() } else { "-".into() }));
     }
 
     // files left by rustydata processes that crashed
@@ -117,10 +131,25 @@ fn main() {
             errors.push(format!("extension {x}: {e}"));
         }
     }
-    // The first file ends on top of the stack; q goes to the next one.
-    for f in files.iter().rev() {
-        if let Err(e) = app.open(f) {
-            errors.push(format!("{f}: {e}"));
+    // Statements first, in order (an ATTACH before the query that reads it); then files and
+    // queries, the first one ending on top of the stack (q goes to the next one).
+    for s in &sources {
+        if let Source::Sql(sql) = s {
+            if !app::is_query(sql) {
+                if let Err(e) = app.run_sql(sql) {
+                    errors.push(format!("{sql}: {e}"));
+                }
+            }
+        }
+    }
+    for s in sources.iter().rev() {
+        let (what, res) = match s {
+            Source::File(f) => (f, app.open(f)),
+            Source::Sql(q) if app::is_query(q) => (q, app.run_sql(q)),
+            Source::Sql(_) => continue,
+        };
+        if let Err(e) = res {
+            errors.push(format!("{what}: {e}"));
         }
     }
     if let Some(e) = errors.first() {

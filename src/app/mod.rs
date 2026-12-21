@@ -46,6 +46,7 @@ use history::history_key;
 pub use line::Popup;
 pub use sqlparse::resolve_names;
 use sqlparse::split_sql;
+pub use sql::is_query;
 // only the tests use these from outside their module
 #[cfg(test)]
 pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}};
