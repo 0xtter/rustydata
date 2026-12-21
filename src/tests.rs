@@ -1585,3 +1585,28 @@ fn freeze_columns() {
     let n = t.names()[t.sheet().cur_col].clone();
     assert_eq!(t.strs(&n), v(&["NULL", "3", "NULL", "NULL", "1"]));
 }
+
+#[test]
+fn history_is_kept_per_kind_of_prompt() {
+    let mut t = T::with_csv("histkinds");
+    let file = t.dir.join("state/history");
+    // a file from before the kinds: full labels; a cell label and a y/n answer are dropped
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "SQL: \tSELECT 9 AS old\nprice: \t$1\nx exists, overwrite? (y/n) \ty\n").unwrap();
+    t.app.load_history(file.clone());
+    t.keys(&["X", "Up", "Enter"]);
+    assert_eq!(t.names(), v(&["old"]), "old SQL entries are found under sql");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.starts_with("sql\tSELECT 9 AS old") && !saved.contains("price") && !saved.contains("overwrite"), "{saved}");
+    // edits of different columns share one history of values
+    t.keys(&["q"]);
+    t.goto("city");
+    t.keys(&["e", "^u", "Rome", "Enter"]);
+    t.goto("name");
+    t.keys(&["j", "e", "^u", "Up", "Enter"]);
+    assert_eq!(t.strs("name")[1], "Rome");
+    // a yes/no question is not kept
+    let out = format!("{}/o.csv", t.dir.display());
+    t.keys(&["^s", "^u", &out, "Enter", "^s", "^u", &out, "Enter", "y", "Enter"]);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("\ty\n"));
+}

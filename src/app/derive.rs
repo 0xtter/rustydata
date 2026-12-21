@@ -389,7 +389,7 @@ impl<B: Backend> App<B> {
         }
         let idx: usize = self.base_value("#")?.unwrap_or_default().parse().map_err(err)?;
         let old = self.base_value(&field)?.unwrap_or_default();
-        let v = self.ask(&format!("{field}: "), &old)?.trim().to_string();
+        let v = self.ask_value(&format!("{field}: "), &old)?.trim().to_string();
         let p = self.sheets.iter().position(|s| s.id == parent).ok_or("its sheet is closed")?;
         let flag = |v: &str| match v.to_lowercase().as_str() {
             "true" | "1" | "yes" | "y" => Ok(true),

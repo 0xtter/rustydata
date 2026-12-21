@@ -39,6 +39,7 @@ pub use theme::{Glyphs, ASCII, UNICODE};
 use commands::on_view;
 use draw::clean;
 use line::Line;
+use history::history_key;
 pub use line::Popup;
 pub use edit::resolve_names;
 // only the tests use these from outside their module
@@ -243,8 +244,14 @@ impl<B: Backend> App<B> {
     }
 
 
+    /// A prompt; its history is the one of its kind (sql, regex, path...: `history_key`).
     fn ask(&mut self, label: &str, init: &str) -> Res<String> {
-        self.prompt(label, init).ok_or_else(|| "cancelled".to_string())
+        self.prompt(label, init, history_key(label)).ok_or_else(|| "cancelled".to_string())
+    }
+
+    /// A prompt for a cell value (its label names the column): the "value" history.
+    fn ask_value(&mut self, label: &str, init: &str) -> Res<String> {
+        self.prompt(label, init, Some("value")).ok_or_else(|| "cancelled".to_string())
     }
 
     fn ask_num(&mut self, label: &str) -> Res<u64> {

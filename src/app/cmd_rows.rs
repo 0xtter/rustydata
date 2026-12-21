@@ -81,7 +81,7 @@ impl<B: Backend> App<B> {
             "edit-cell" => {
                 let (c, base) = self.editable_col()?;
                 let old = self.base_value(&base)?;
-                let v = self.ask(&format!("{}: ", c.name), old.as_deref().unwrap_or(""))?;
+                let v = self.ask_value(&format!("{}: ", c.name), old.as_deref().unwrap_or(""))?;
                 self.set_current_cell(Some(v))?;
             }
             "edit-selected" => {
@@ -89,7 +89,7 @@ impl<B: Backend> App<B> {
                 if self.sh().nsel == 0 {
                     return Err("no rows selected".into());
                 }
-                let v = self.ask(&format!("set {} of selected rows to: ", c.name), "")?;
+                let v = self.ask_value(&format!("set {} of selected rows to: ", c.name), "")?;
                 self.set_selected_cells(Some(v))?;
             }
             "yank-cell" => {

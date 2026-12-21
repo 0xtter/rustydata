@@ -482,9 +482,10 @@ impl<B: Backend> App<B> {
 
     /// Line editor on the status line, with shell keys (see `line.rs`). Up/Down walk this prompt's
     /// history, shown in a small window above; Ctrl-R searches it (fzf-like). None when cancelled.
-    pub(super) fn prompt(&mut self, label: &str, init: &str) -> Option<String> {
+    /// `key`: the history used and added to (None: no history, e.g. yes/no questions).
+    pub(super) fn prompt(&mut self, label: &str, init: &str, key: Option<&str>) -> Option<String> {
         let mut line = Line::new(init);
-        let past = self.past(label); // oldest first
+        let past = key.map(|k| self.past(k)).unwrap_or_default(); // oldest first
         // Up/Down: `at == past.len()` is the line being typed, kept in `draft`
         let mut at = past.len();
         let mut draft = String::new();
@@ -598,8 +599,8 @@ impl<B: Backend> App<B> {
         };
         self.prompt_line = None;
         self.prompt_popup = None;
-        if let Some(entry) = &result {
-            self.remember(label, entry);
+        if let (Some(entry), Some(k)) = (&result, key) {
+            self.remember(k, entry);
         }
         result
     }
