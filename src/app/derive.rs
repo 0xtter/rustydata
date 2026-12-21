@@ -445,3 +445,55 @@ impl<B: Backend> App<B> {
         Ok(())
     }
 }
+
+impl<B: Backend> App<B> {
+    /// VisiData's unfurl (zM): a new sheet with one row per item of the cursor column, the other
+    /// columns repeated. A list or JSON array gives `<col>_item`; a JSON object or a struct gives
+    /// `<col>_key` and `<col>_value`. Rows whose value is empty or not nested are left out.
+    pub(super) fn unfurl(&mut self) -> Res<()> {
+        let c = self.col()?;
+        let s = self.sh();
+        let (t, e) = (s.table.q(), c.expr());
+        let name = format!("{}_{}_unfurled", s.name, c.name);
+        let (mut cols, history) = (s.cols.clone(), s.history.clone());
+        let item = format!("{}_item", c.name);
+        let (key, value) = (format!("{}_key", c.name), format!("{}_value", c.name));
+        let json = match c.kind() {
+            Kind::List => None,
+            Kind::Struct => Some(format!("to_json({e})")),
+            Kind::Json => Some(e.clone()),
+            _ => Some(format!("TRY_CAST({e} AS JSON)")),
+        };
+        let sel = q(SEL);
+        let select = match &json {
+            None => format!("SELECT * REPLACE (false AS {sel}), unnest({e}) AS {} FROM {t}", q(&item)),
+            Some(j) => {
+                // objects or arrays? (as found in the data; objects win when both are there)
+                let sql = format!("SELECT bool_or(json_type({j}) = 'OBJECT'), bool_or(json_type({j}) = 'ARRAY') FROM {t}");
+                let (objects, arrays): (Option<bool>, Option<bool>) = self.bg("checking", move |c| c.query_row(&sql, [], |r| Ok((r.get(0)?, r.get(1)?))))?;
+                if objects == Some(true) {
+                    // keys in document order: unnest in the select list keeps it
+                    format!(
+                        "SELECT * EXCLUDE (__j) REPLACE (false AS {sel}), json_extract(__j, '/' || replace(replace({k}, '~', '~0'), '/', '~1')) AS {v} \
+                         FROM (SELECT *, {j} AS __j, unnest(json_keys({j})) AS {k} FROM {t} WHERE json_type({j}) = 'OBJECT')",
+                        k = q(&key),
+                        v = q(&value)
+                    )
+                } else if arrays == Some(true) {
+                    format!("SELECT * REPLACE (false AS {sel}), unnest(json_extract({j}, '$[*]')) AS {} FROM {t} WHERE json_type({j}) = 'ARRAY'", q(&item))
+                } else {
+                    return Err("nothing to unfurl: this column holds no list, JSON array or object, or struct".into());
+                }
+            }
+        };
+        // the unfurled column itself is hidden; its items come right after it
+        let at = cols.iter().position(|x| x.name == c.name).map_or(cols.len(), |i| i + 1);
+        cols.iter_mut().filter(|x| x.name == c.name).for_each(|x| x.hidden = true);
+        let mut new = vec![];
+        for n in [&item, &key, &value] {
+            new.push(Column::base(n, ""));
+        }
+        cols.splice(at..at, new);
+        self.push_new("unfurling", name, select, SheetKind::Data { source: None }, &cols, history)
+    }
+}

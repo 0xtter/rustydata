@@ -50,6 +50,9 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
 - **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
   other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
 - **Multiline**: `v` toggles rows that grow to show whole cell contents.
+- **Unfurl** (`zM`, VisiData's unfurl): the cursor column into rows, in a new sheet: one row per item
+  of a list or JSON array (`<col>_item`), or per key of a JSON object or struct (`<col>_key`,
+  `<col>_value`), the other columns repeated.
 - **JSON**: `(` expands a JSON column (or text holding JSON, a struct, a list) into one column per key
   or array position; repeat on the new columns to go deeper. `zEnter` opens the cursor cell as a sheet:
   an object as key/value rows, an array as one row per element.

@@ -1289,6 +1289,15 @@ fn unnest_expression_opens_a_sheet() {
     assert_eq!(t.names().len(), 4, "the sheet itself is unchanged");
     t.keys(&["=", "sum(amount)", "Enter"]);
     assert!(t.app.status.contains("aggregate"), "{}", t.app.status);
+    // a list column where many lists are empty or null: fewer rows than the sheet, still unnest
+    let p = t.file("urls.jsonl", "{\"id\": 1, \"url_list\": [\"a\", \"b\"]}\n{\"id\": 2, \"url_list\": []}\n{\"id\": 3, \"url_list\": null}\n{\"id\": 4, \"url_list\": []}\n");
+    t.app.open(&p).unwrap();
+    t.keys(&["=", "unnest(url_list)", "Enter"]);
+    assert_eq!(t.sheet().name, "urls_unnested", "{}", t.app.status);
+    assert_eq!((t.strs("id"), t.strs("unnest(url_list)")), (v(&["1", "1"]), v(&["a", "b"])));
+    // count(*) is still recognized as an aggregate
+    t.keys(&["q", "=", "count(*)", "Enter"]);
+    assert!(t.app.status.contains("aggregate"), "{}", t.app.status);
 }
 
 #[test]
@@ -1399,4 +1408,45 @@ fn directory_sheet() {
     assert_eq!(t.sheet().cols[0].ty, "VARCHAR");
     t.keys(&["q", "gk", "Enter"]);
     assert!(t.sheet().name.ends_with(&*t.dir.parent().unwrap().file_name().unwrap().to_string_lossy()), "{}", t.sheet().name);
+}
+
+#[test]
+fn unfurl_columns_into_rows() {
+    let mut t = T::new("unfurl");
+    let p = t.file(
+        "u.jsonl",
+        "{\"id\": 1, \"tags\": [\"a\", \"b\"], \"meta\": {\"x\": 1, \"y\": \"two\"}}\n{\"id\": 2, \"tags\": [\"c\"], \"meta\": {\"x\": 3}}\n{\"id\": 3, \"tags\": [], \"meta\": {}}\n",
+    );
+    t.app.open(&p).unwrap();
+    // a list: one row per item, the other columns repeated, the list itself hidden
+    t.goto("tags");
+    t.keys(&["zM"]);
+    assert_eq!(t.sheet().name, "u_tags_unfurled");
+    assert_eq!(t.names(), v(&["id", "tags_item", "meta"]));
+    assert_eq!(t.strs("id"), v(&["1", "1", "2"]));
+    assert_eq!(t.strs("tags_item"), v(&["a", "b", "c"]));
+    t.keys(&["q"]);
+    // a struct: one row per key, key and value
+    t.goto("meta");
+    t.keys(&["zM"]);
+    assert_eq!(t.names(), v(&["id", "tags", "meta_key", "meta_value"]));
+    // a struct always has all its fields: the empty one too, with nulls
+    assert_eq!(t.strs("meta_key"), v(&["x", "y", "x", "y", "x", "y"]));
+    assert_eq!(t.strs("meta_value"), v(&["1", "two", "3", "NULL", "NULL", "NULL"]));
+    t.keys(&["q"]);
+    // JSON objects and arrays, and text holding JSON
+    let p = t.file("j.csv", "id,obj,arr\n1,\"{\"\"k\"\": 1, \"\"l\"\": 2}\",\"[10, 20]\"\n2,\"{\"\"k\"\": 3}\",\"[]\"\n");
+    t.app.open(&p).unwrap();
+    t.goto("obj");
+    t.keys(&["zM"]);
+    assert_eq!((t.strs("obj_key"), t.strs("obj_value")), (v(&["k", "l", "k"]), v(&["1", "2", "3"])));
+    t.keys(&["q"]);
+    t.goto("arr");
+    t.keys(&["zM"]);
+    assert_eq!((t.strs("id"), t.strs("arr_item")), (v(&["1", "1"]), v(&["10", "20"])));
+    t.keys(&["q"]);
+    // a plain column: nothing to unfurl
+    t.goto("id");
+    t.keys(&["zM"]);
+    assert!(t.app.status.contains("nothing to unfurl"), "{}", t.app.status);
 }

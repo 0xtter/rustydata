@@ -236,7 +236,8 @@ impl Column {
             };
         }
         if self.kind() == Kind::Json {
-            format!("CASE WHEN json_type({e}) = 'VARCHAR' THEN json_extract_string({e}, '$') ELSE CAST({e} AS VARCHAR) END")
+            // JSON strings without quotes, JSON null as an empty cell
+            format!("CASE json_type({e}) WHEN 'VARCHAR' THEN json_extract_string({e}, '$') WHEN 'NULL' THEN NULL ELSE CAST({e} AS VARCHAR) END")
         } else {
             format!("CAST({e} AS VARCHAR)")
         }

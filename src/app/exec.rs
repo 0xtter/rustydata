@@ -451,6 +451,7 @@ impl<B: Backend> App<B> {
                 self.shm().cols[0].hidden = true;
             }
             "pivot" => self.pivot()?,
+            "unfurl-col" => self.unfurl()?,
             "melt" => self.melt()?,
             "join" => self.join()?,
             "open-file" => {

@@ -27,17 +27,24 @@ impl<B: Backend> App<B> {
             .conn
             .query_row(&format!("SELECT column_type FROM (DESCRIBE SELECT ({e}) FROM {t})"), [], |r| r.get(0))
             .map_err(err)?;
-        // A column has one value per row: an expression giving several (unnest...) or one for
-        // the whole table (an aggregate) is checked on a sample.
+        // A column has one value per row. An aggregate (one value for the whole table) cannot be
+        // selected next to a plain column: DuckDB asks for a GROUP BY.
+        let probe = format!("SELECT ({e}), {} FROM (SELECT * FROM {t} LIMIT 1)", q(SEL));
+        if let Err(x) = self.db.conn.prepare(&probe) {
+            let x = x.to_string();
+            if x.contains("GROUP BY") {
+                return Err("this expression gives one value for all the rows (an aggregate): use z+, or X for a query".into());
+            }
+            return Err(x);
+        }
+        // Several values per row (unnest...) changes the number of rows on a sample: more, or
+        // fewer when some lists are empty.
         let sample = self.sh().nrows.min(200) as i64;
         if sample > 0 {
             let sql = format!("SELECT count(*) FROM (SELECT ({e}) FROM (SELECT * FROM {t} LIMIT {sample}))");
             let got: i64 = self.db.conn.query_row(&sql, [], |r| r.get(0)).map_err(err)?;
-            if got > sample {
+            if got != sample {
                 return self.unnest_into_sheet(&typed, &e);
-            }
-            if got < sample {
-                return Err("this expression gives one value for all the rows (an aggregate): use z+, or X for a query".into());
             }
         }
         let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());

@@ -97,6 +97,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("S", "sheets-sheet", "list the sheets"),
     ("W", "pivot", "pivot: key columns as rows, this column's values as columns"),
     ("M", "melt", "melt non-key columns into Variable/Value rows"),
+    ("zM", "unfurl-col", "unfurl this column into rows: one row per list item, or per key of an object"),
     ("&", "join", "on the sheets sheet: join the selected sheets on their key columns"),
     ("o", "open-file", "open a file or a directory"),
     ("zo", "open-file-opts", "open a file with extra DuckDB reader options (e.g. sample_size=-1)"),
@@ -123,7 +124,7 @@ pub(super) const VIEW_OK: &[&str] = &[
     "go-col-number", "go-col-regex", "key-col", "hide-col", "unhide-cols", "width-full", "width-full-all", "width-set", "rename-col",
     "add-col-expr", "move-col-left", "move-col-right", "type-int", "type-float", "type-currency", "type-date", "type-string", "type-reset", "set-format",
     "expand-col", "add-aggregator", "show-aggregate", "open-selected", "open-selected-copy", "open-copy", "dive", "dive-copy", "dive-selected", "freq-col",
-    "freq-keys", "describe", "columns-sheet", "sheets-sheet", "pivot", "open-file", "open-file-opts", "save", "undo", "info", "toggle-multiline", "sql",
+    "freq-keys", "describe", "columns-sheet", "sheets-sheet", "pivot", "unfurl-col", "open-file", "open-file-opts", "save", "undo", "info", "toggle-multiline", "sql",
     "load-extension", "show-sql", "help", "quit-sheet", "quit-all", "yank-cell", "syscopy-row", "syscopy-cell", "syscopy-selected", "syscopy-column",
 ];
 
