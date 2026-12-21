@@ -49,6 +49,8 @@ use sqlparse::split_sql;
 pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}};
 
 const UNDO_LIMIT: usize = 10;
+/// At most this many rows in the old tables kept for undo, per sheet (they take disk space).
+const UNDO_ROWS: u64 = if cfg!(test) { 30 } else { 20_000_000 };
 /// Published by DuckDB: every community extension with its downloads of the last week.
 const COMMUNITY_LIST: &str = "'https://community-extensions.duckdb.org/downloads-last-week.json'";
 /// Where that list is kept for the session (downloaded on the first zX).

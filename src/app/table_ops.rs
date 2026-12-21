@@ -139,6 +139,7 @@ impl<B: Backend> App<B> {
         if s.undo.len() > UNDO_LIMIT {
             s.undo.remove(0);
         }
+        trim_undo(s);
     }
 
     /// Saves an undo step, then applies a change to the columns.
@@ -161,6 +162,7 @@ impl<B: Backend> App<B> {
         let s = self.shm();
         s.cols = sync_cols(&s.cols, &nt.schema);
         s.table = table;
+        trim_undo(s);
         s.nrows = nt.nrows;
         s.nsel = nsel;
         s.cache = None;
@@ -176,4 +178,27 @@ impl<B: Backend> App<B> {
         s.cache = None;
         Ok(())
     }
+}
+
+/// Old tables kept for undo take disk space: past a total size the oldest steps go (always
+/// keeping the last one). Run once the sheet is on its new table.
+fn trim_undo(s: &mut Sheet) {
+    while s.undo.len() > 1 && kept_rows(&s.undo, &s.table) > UNDO_ROWS {
+        s.undo.remove(0);
+    }
+}
+
+/// Rows of the tables undo steps keep besides the sheet's own one (each table counted once).
+fn kept_rows(undo: &[Undo], current: &Rc<Table>) -> u64 {
+    let mut seen: Vec<&Rc<Table>> = vec![];
+    let mut rows = 0;
+    for u in undo {
+        if let Undo::Snap { table, nrows, .. } = u {
+            if !Rc::ptr_eq(table, current) && !seen.iter().any(|t| Rc::ptr_eq(t, table)) {
+                seen.push(table);
+                rows += nrows;
+            }
+        }
+    }
+    rows
 }

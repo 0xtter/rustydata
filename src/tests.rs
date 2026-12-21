@@ -1627,3 +1627,22 @@ fn history_is_kept_per_kind_of_prompt() {
     t.keys(&["^s", "^u", &out, "Enter", "^s", "^u", &out, "Enter", "y", "Enter"]);
     assert!(!std::fs::read_to_string(&file).unwrap().contains("\ty\n"));
 }
+
+#[test]
+fn undo_keeps_a_bounded_amount_of_old_tables() {
+    // in tests the budget is 30 rows of old tables per sheet
+    let mut t = T::new("undobudget");
+    let csv: String = std::iter::once("n\n".to_string()).chain((0..20).map(|i| format!("{i}\n"))).collect();
+    let p = t.file("n.csv", &csv);
+    t.app.open(&p).unwrap();
+    t.keys(&["]"]);
+    assert_eq!(t.sheet().undo.len(), 1);
+    // a second sort would keep 2 x 20 rows: the oldest step goes
+    t.keys(&["["]);
+    assert_eq!(t.sheet().undo.len(), 1);
+    t.keys(&["U"]);
+    assert_eq!(t.strs("n")[0], "19", "back to the descending sort");
+    // ^G tells the steps left and the size of the working database
+    t.keys(&["^g"]);
+    assert!(t.app.status.contains("0 undo steps") && t.app.status.contains("working database:"), "{}", t.app.status);
+}

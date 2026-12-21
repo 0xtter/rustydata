@@ -91,15 +91,22 @@ impl<B: Backend> App<B> {
                 self.msg("undone");
             }
             "info" => {
+                // the working database on disk (all sheets, undo steps included)
+                let size: String = self
+                    .db
+                    .conn
+                    .query_row("SELECT database_size FROM pragma_database_size() WHERE database_name = current_database()", [], |r| r.get(0))
+                    .unwrap_or_else(|_| "?".into());
                 let s = self.sh();
                 let msg = format!(
-                    "{}: {} rows, {} columns ({} hidden), {} selected, table {}",
+                    "{}: {} rows, {} columns ({} hidden), {} selected, table {}, {} undo steps; working database: {size}",
                     s.name,
                     s.nrows,
                     s.cols.len(),
                     s.cols.iter().filter(|c| c.hidden).count(),
                     s.nsel,
-                    s.table.name
+                    s.table.name,
+                    s.undo.len()
                 );
                 self.msg(msg);
             }
