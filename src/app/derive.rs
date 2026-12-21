@@ -44,7 +44,7 @@ impl<B: Backend> App<B> {
             .iter()
             .map(|&i| &s.cols[i])
             .filter(|c| !kcols.iter().any(|k| k.name == c.name))
-            .flat_map(|c| c.aggs.iter().map(move |a| (format!("{a}_{}", c.name), agg_sql(a, &c.expr()).unwrap())))
+            .flat_map(|c| c.aggs.iter().filter_map(move |a| agg_sql(a, &c.expr()).map(|e| (format!("{a}_{}", c.name), e))))
             .collect();
         let mut names: Vec<String> = kcols.iter().map(|c| c.name.clone()).chain(["count", "percent", "histogram"].map(String::from)).collect();
         names.extend(aggs.iter().map(|a| a.0.clone()));
@@ -215,7 +215,7 @@ impl<B: Backend> App<B> {
         let using: Vec<String> = if vals.is_empty() {
             vec!["count(*)".into()]
         } else {
-            vals.iter().flat_map(|c| c.aggs.iter().map(move |a| format!("{} AS {}", agg_sql(a, &q(&c.name)).unwrap(), q(&format!("{a}_{}", c.name))))).collect()
+            vals.iter().flat_map(|c| c.aggs.iter().filter_map(move |a| agg_sql(a, &q(&c.name)).map(|e| format!("{e} AS {}", q(&format!("{a}_{}", c.name)))))).collect()
         };
         let knames: Vec<String> = keys.iter().map(|c| q(&c.name)).collect();
         let select = format!(

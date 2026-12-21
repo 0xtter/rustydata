@@ -7,7 +7,7 @@ pub(super) fn pipe_to(cmd: &[&str], text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut child = Command::new(cmd[0]).args(&cmd[1..]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    child.stdin.take().expect("piped stdin").write_all(text.as_bytes())?;
+    child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin to write to"))?.write_all(text.as_bytes())?;
     let status = child.wait()?;
     if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("exited with {status}"))) }
 }

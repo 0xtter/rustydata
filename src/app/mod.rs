@@ -210,6 +210,8 @@ impl<B: Backend> App<B> {
         self.status_err = true;
     }
 
+    /// The current sheet. Commands always have one: `exec` refuses to run without, and the app
+    /// stops when the last sheet is closed.
     fn sh(&self) -> &Sheet {
         self.sheets.last().expect("no sheet")
     }

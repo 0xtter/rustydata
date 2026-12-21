@@ -5,6 +5,9 @@ use super::*;
 
 impl<B: Backend> App<B> {
     pub fn exec(&mut self, cmd: &str) -> Res<()> {
+        if self.sheets.is_empty() {
+            return Err("no sheet open".into());
+        }
         if !self.sh().table.view || on_view(cmd) {
             return self.exec_on(cmd);
         }
