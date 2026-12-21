@@ -21,6 +21,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - A build runs on the distro it was built on and newer ones, for the CPU it was built on
   (x86-64, arm64...). To run on another distro, build on the oldest one you need.
 
+- **Command palette**: `Space`, then a few letters of a command's name or description; `Enter` runs it.
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
   Entries with `›` open a submenu (`Enter` or `→`; `←` goes back). The **Ext** menu groups the
   loaded extensions' functions by extension, then by DuckDB's function category.
@@ -32,6 +33,8 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   `↑`/`↓` choose, `Enter` puts the entry in the line, `Esc` goes back. Kept in
   `~/.local/state/rustydata/history` between runs.
 - **Move columns**: `Shift+←`/`Shift+→` (or `H`/`L`).
+- **Mouse**: the wheel scrolls, a click picks a cell or a column, opens a menu or runs one of its
+  entries (`--no-mouse` leaves the mouse to the terminal, to select text).
 - **Files**: with no file, rustydata lists the current directory: `Enter` opens a file or a folder,
   `zEnter` asks for extra DuckDB reader options first (`sample_size=-1`, `all_varchar=true`...).
   `o` opens a path, `zo` a path with reader options. Piped input is recognized as JSON, Parquet or CSV.
@@ -54,7 +57,8 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   `e` edit, `Enter` dive, `^S` save, `q` quit...
 - **SQL instead of Python**: `=` (new column) and `z|` (select where) take DuckDB SQL expressions.
 - **See the SQL**: `Q` lists the DuckDB statements behind the current sheet; saving with `^S` to a
-  `.sql` file writes them as a script that replays in any DuckDB.
+  `.sql` file writes them as a script that replays in any DuckDB. Opening that `.sql` file in rustydata
+  brings the sheet back as it was shown.
 - **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
   other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
 - **Multiline**: `v` toggles rows that grow to show whole cell contents.
@@ -179,12 +183,17 @@ flowchart LR
 - `src/engine.rs`: sheet tables, columns as SQL expressions, row fetching.
 - `src/app/`: the terminal app, one file per topic:
   - `mod.rs`: the `App` state, main loop, key handling
-  - `commands.rs`: the command table (keys, names, help) and the menu; `exec.rs`: the dispatcher
-  - `sheet.rs`: a sheet (table, columns, cursor, row cache, layout); `draw.rs`: the screen and prompt
+  - `commands.rs`: the command table (keys, name, help, works on a view or not); `menu.rs`: the menu
+    bar and its submenus; `exec.rs`: dispatches to the command families `cmd_move.rs`,
+    `cmd_columns.rs`, `cmd_rows.rs`, `cmd_sheets.rs`
+  - `sheet.rs`: a sheet (table, columns, cursor, row cache, layout); `draw.rs`: the screen and prompt;
+    `line.rs`: the prompt line editor and fuzzy search; `history.rs`: prompt history; `mouse.rs`
   - `table_ops.rs`: background queries, new tables and views, undo
-  - `edit.rs`: cells, rows, columns, selection, JSON expand; `derive.rs`: frequency, dive, pivot, melt, join
-  - `sql.rs`: `X` and extensions; `files.rs`: open and save; `clipboard.rs`; `theme.rs`: colors and glyphs
-- `src/tests.rs`: end-to-end tests driving the app with keystrokes in a headless terminal.
+  - `edit.rs`: cells, rows, columns, selection, JSON expand, freeze; `derive.rs`: frequency, dive,
+    pivot, melt, join, unfurl, functions
+  - `sql.rs`: `X` and extensions; `sqlparse.rs`: column names in user SQL (DuckDB's parser);
+    `files.rs`: open, save, directories, `.sql` scripts; `clipboard.rs`; `theme.rs`: colors and glyphs
+- `src/tests/`: end-to-end tests driving the app with keystrokes in a headless terminal, by topic.
 
 ## Tests
 

@@ -430,7 +430,7 @@ pub fn fetch_tolerant(c: &Connection, t: &str, view: bool, cols: &[&Column], sta
     };
     for (j, col) in cols.iter().enumerate() {
         let shown = col.display();
-        if let Ok(one) = fetch_exprs(c, t, view, &[shown.clone()], start, end) {
+        if let Ok(one) = fetch_exprs(c, t, view, std::slice::from_ref(&shown), start, end) {
             rows.iter_mut().zip(one).for_each(|(r, mut o)| r.cells.push(o.cells.pop().flatten()));
             continue;
         }

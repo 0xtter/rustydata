@@ -196,11 +196,12 @@ fn kept_rows(undo: &[Undo], current: &Rc<Table>) -> u64 {
     let mut seen: Vec<&Rc<Table>> = vec![];
     let mut rows = 0;
     for u in undo {
-        if let Undo::Snap { table, nrows, .. } = u {
-            if !Rc::ptr_eq(table, current) && !seen.iter().any(|t| Rc::ptr_eq(t, table)) {
-                seen.push(table);
-                rows += nrows;
-            }
+        if let Undo::Snap { table, nrows, .. } = u
+            && !Rc::ptr_eq(table, current)
+            && !seen.iter().any(|t| Rc::ptr_eq(t, table))
+        {
+            seen.push(table);
+            rows += nrows;
         }
     }
     rows
