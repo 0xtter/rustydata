@@ -134,10 +134,11 @@ impl Kind {
         let t = ty.to_uppercase();
         if t == "JSON" {
             Kind::Json
-        } else if t.starts_with("STRUCT") || t.starts_with("UNION") {
-            Kind::Struct
+        // lists first: a list of structs is `STRUCT(...)[]` (a struct ending with a list field ends with `)`)
         } else if t.ends_with(']') || t.starts_with("LIST") {
             Kind::List
+        } else if t.starts_with("STRUCT") || t.starts_with("UNION") {
+            Kind::Struct
         } else if t.starts_with("MAP") {
             Kind::Other
         } else if t.contains("INT") {

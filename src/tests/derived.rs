@@ -373,3 +373,41 @@ fn a_view_on_top_follows_its_source() {
     t.keys(&["j", "j"]);
     assert_eq!(t.sheet().nrows, 5);
 }
+
+#[test]
+fn list_of_structs_expands_and_unfurls() {
+    use crate::engine::Kind;
+    assert_eq!(Kind::of_sql("STRUCT(a VARCHAR, b STRUCT(c INTEGER)[])[]"), Kind::List);
+    assert_eq!(Kind::of_sql("STRUCT(a VARCHAR, tags VARCHAR[])"), Kind::Struct);
+    assert_eq!(Kind::of_sql("INTEGER[3]"), Kind::List);
+    // projects: a list of structs holding a list of structs, like an employees file
+    let mut t = T::new("liststructs");
+    let p = t.file(
+        "e.jsonl",
+        "{\"id\": 1, \"projects\": [{\"project_id\": \"P11\", \"name\": \"One\", \"tasks\": [{\"task_id\": \"T1\", \"status\": \"Done\"}, {\"task_id\": \"T2\", \"status\": \"Open\"}]}, {\"project_id\": \"P12\", \"name\": \"Two\", \"tasks\": []}]}\n\
+         {\"id\": 2, \"projects\": [{\"project_id\": \"P21\", \"name\": \"Three\", \"tasks\": [{\"task_id\": \"T3\", \"status\": \"Done\"}]}]}\n",
+    );
+    t.app.open(&p).unwrap();
+    assert!(t.sheet().cols[1].ty.ends_with("[]"), "{}", t.sheet().cols[1].ty);
+    // ( : one column per position, each a struct that ( expands again
+    t.goto("projects");
+    t.keys(&["("]);
+    assert!(t.app.status.is_empty() || !t.app.status.contains("Error"), "{}", t.app.status);
+    assert_eq!(t.names(), v(&["id", "projects[1]", "projects[2]"]));
+    t.goto("projects[1]");
+    t.keys(&["("]);
+    assert_eq!(t.strs("projects[1].project_id"), v(&["P11", "P21"]));
+    assert_eq!(t.strs("projects[1].name"), v(&["One", "Three"]));
+    // the nested list of tasks unfurls into rows
+    t.goto("projects[1].tasks");
+    t.keys(&["zM"]);
+    assert_eq!(t.strs("id"), v(&["1", "1", "2"]));
+    t.goto("projects[1].tasks_item");
+    t.keys(&["("]);
+    assert_eq!(t.strs("projects[1].tasks_item.task_id"), v(&["T1", "T2", "T3"]));
+    // and zM on the list of projects itself: one row per project
+    t.keys(&["q", "U", "U"]);
+    t.goto("projects");
+    t.keys(&["zM"]);
+    assert_eq!(t.sheet().nrows, 3);
+}
