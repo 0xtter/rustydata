@@ -2,41 +2,6 @@
 
 use super::*;
 
-/// Splits a script on `;` outside quotes and `--` comments.
-pub fn split_sql(sql: &str) -> Vec<String> {
-    let (mut out, mut cur) = (vec![], String::new());
-    let mut quote: Option<char> = None;
-    let mut chars = sql.chars().peekable();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            (None, '\'' | '"') => quote = Some(c),
-            (Some(qc), _) if c == qc => quote = None,
-            (None, '-') if chars.peek() == Some(&'-') => {
-                // comment to end of line
-                for c in chars.by_ref() {
-                    if c == '\n' {
-                        break;
-                    }
-                }
-                cur.push('\n');
-                continue;
-            }
-            (None, ';') => {
-                if !cur.trim().is_empty() {
-                    out.push(cur.trim().to_string());
-                }
-                cur.clear();
-                continue;
-            }
-            _ => {}
-        }
-        cur.push(c);
-    }
-    if !cur.trim().is_empty() {
-        out.push(cur.trim().to_string());
-    }
-    out
-}
 
 impl<B: Backend> App<B> {
     /// A query opens as a new sheet; any other statement runs and is kept for .sql scripts.

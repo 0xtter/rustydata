@@ -21,7 +21,7 @@ impl<B: Backend> App<B> {
     pub(super) fn add_col_expr(&mut self, typed: String) -> Res<()> {
         let t = self.t();
         // Columns can be named as they are shown (renamed, typed or computed ones too).
-        let e = resolve_names(&self.sh().cols, &typed);
+        let e = resolve_names(&self.db.conn, &self.sh().cols, &typed);
         let ty: String = self
             .db
             .conn
@@ -315,80 +315,6 @@ impl<B: Backend> App<B> {
     }
 }
 
-/// Rewrites SQL typed by the user so it can name columns as they are shown: the name of a
-/// renamed, typed or computed column (quoted, or as a bare word that is not a function call or
-/// a qualified name) becomes that column's expression. Strings are left alone; names of plain
-/// table columns already work as they are.
-pub fn resolve_names(cols: &[Column], sql: &str) -> String {
-    let lookup = |name: &str| -> Option<String> {
-        let c = cols.iter().find(|c| c.name.eq_ignore_ascii_case(name))?;
-        let e = c.expr();
-        (e != q(&c.name)).then(|| format!("({e})"))
-    };
-    let chars: Vec<char> = sql.chars().collect();
-    let mut out = String::with_capacity(sql.len());
-    let mut i = 0;
-    // previous and next significant characters, to tell `f(`, `s.col` and `col.f` apart
-    let prev_sig = |out: &str| out.trim_end().chars().last();
-    let next_sig = |j: usize| chars[j..].iter().find(|c| !c.is_whitespace()).copied();
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\'' {
-            // string literal, '' is an escaped quote
-            let start = i;
-            i += 1;
-            while i < chars.len() {
-                if chars[i] == '\'' {
-                    if chars.get(i + 1) == Some(&'\'') {
-                        i += 2;
-                        continue;
-                    }
-                    break;
-                }
-                i += 1;
-            }
-            i = (i + 1).min(chars.len());
-            out.extend(&chars[start..i]);
-        } else if c == '"' {
-            let start = i;
-            let mut name = String::new();
-            i += 1;
-            while i < chars.len() {
-                if chars[i] == '"' {
-                    if chars.get(i + 1) == Some(&'"') {
-                        name.push('"');
-                        i += 2;
-                        continue;
-                    }
-                    break;
-                }
-                name.push(chars[i]);
-                i += 1;
-            }
-            i = (i + 1).min(chars.len());
-            let qualified = prev_sig(&out) == Some('.') || next_sig(i) == Some('.');
-            match lookup(&name).filter(|_| !qualified) {
-                Some(e) => out.push_str(&e),
-                None => out.extend(&chars[start..i]),
-            }
-        } else if c.is_alphabetic() || c == '_' {
-            let start = i;
-            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_' || chars[i] == '$') {
-                i += 1;
-            }
-            let word: String = chars[start..i].iter().collect();
-            let call_or_qualified = matches!(next_sig(i), Some('(') | Some('.')) || prev_sig(&out) == Some('.');
-            match lookup(&word).filter(|_| !call_or_qualified) {
-                Some(e) => out.push_str(&e),
-                None => out.push_str(&word),
-            }
-        } else {
-            out.push(c);
-            i += 1;
-        }
-    }
-    out
-}
 
 impl<B: Backend> App<B> {
     /// Freezes the cursor column: its values (as computed now: expression, type, ...) are stored

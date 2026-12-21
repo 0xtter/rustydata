@@ -28,6 +28,7 @@ mod line; // the prompt line editor (shell keys) and fuzzy history search
 mod menu; // the menu bar and its submenus
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
+mod sqlparse; // column names in user SQL (DuckDB's parser), splitting scripts
 mod table_ops; // background queries, creating tables and views, undo snapshots
 mod theme; // colors and drawing characters
 
@@ -41,10 +42,11 @@ use draw::clean;
 use line::Line;
 use history::history_key;
 pub use line::Popup;
-pub use edit::resolve_names;
+pub use sqlparse::resolve_names;
+use sqlparse::split_sql;
 // only the tests use these from outside their module
 #[cfg(test)]
-pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}, sql::split_sql};
+pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}};
 
 const UNDO_LIMIT: usize = 10;
 /// Published by DuckDB: every community extension with its downloads of the last week.

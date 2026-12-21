@@ -986,12 +986,6 @@ fn community_extension_netquack() {
 }
 
 #[test]
-fn split_sql_statements() {
-    let s = crate::app::split_sql("LOAD netquack; -- a comment; still comment\nSET VARIABLE x = 'a;b';\n\nSELECT \";\" AS c");
-    assert_eq!(s, v(&["LOAD netquack", "SET VARIABLE x = 'a;b'", "SELECT \";\" AS c"]));
-}
-
-#[test]
 fn session_settings_reach_every_connection() {
     let mut t = T::with_csv("session");
     t.app.run_init("SET VARIABLE lim = 5;\nCREATE TABLE side AS SELECT 1 AS one;").unwrap();
@@ -1318,9 +1312,14 @@ fn sql_uses_column_names_as_shown() {
     assert_eq!(t.sheet().nsel, 2);
     // strings, function calls and qualified names are left alone
     let cols = &t.sheet().cols;
-    assert_eq!(resolve_names(cols, "'qty' || qty"), "'qty' || (\"amount\")");
-    assert_eq!(resolve_names(cols, "qty(1) + s.qty + qty.x"), "qty(1) + s.qty + qty.x");
-    assert_eq!(resolve_names(cols, "name || 'it''s qty'"), "name || 'it''s qty'");
+    assert_eq!(resolve_names(&t.app.db.conn, cols, "'qty' || qty"), "'qty' || (\"amount\")");
+    assert_eq!(resolve_names(&t.app.db.conn, cols, "qty(1) + s.qty + qty.x"), "qty(1) + s.qty + qty.x");
+    assert_eq!(resolve_names(&t.app.db.conn, cols, "name || 'it''s qty'"), "name || 'it''s qty'");
+    // cases a hand-written scanner gets wrong: dollar strings, comments
+    assert_eq!(resolve_names(&t.app.db.conn, cols, "qty || $$qty$$"), "(\"amount\") || $$qty$$");
+    assert_eq!(resolve_names(&t.app.db.conn, cols, "qty /* qty */ + 1"), "(\"amount\") /* qty */ + 1");
+    // unparseable text is left as it is (running it reports the error)
+    assert_eq!(resolve_names(&t.app.db.conn, cols, "qty +"), "qty +");
     // X: sheets by name, with their columns as shown
     t.keys(&["X", "SELECT name, qty FROM people WHERE qty > 5", "Enter"]);
     assert_eq!(t.sheet().name, "query");

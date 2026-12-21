@@ -55,7 +55,7 @@ impl<B: Backend> App<B> {
             "select-expr" | "unselect-expr" => {
                 let un = cmd.starts_with("un");
                 let e = self.ask(if un { "unselect where (SQL): " } else { "select where (SQL): " }, "")?;
-                let e = resolve_names(&self.sh().cols, &e);
+                let e = resolve_names(&self.db.conn, &self.sh().cols, &e);
                 self.select(if un { "false" } else { "true" }, &format!("({e})"))?;
             }
             "open-selected" | "open-selected-view" | "open-copy" => {
