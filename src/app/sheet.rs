@@ -46,7 +46,7 @@ pub struct Sheet {
     pub undo: Vec<Undo>,
     /// SQL statements that built this sheet, runnable in order in DuckDB.
     pub history: Vec<String>,
-    /// Rows grow to show whole cell contents (VisiData `v`).
+    /// Rows grow to show whole cell contents (`v`).
     pub multiline: bool,
     pub(crate) cache: Option<Cache>,
 }

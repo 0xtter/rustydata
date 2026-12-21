@@ -150,7 +150,7 @@ impl Kind {
         matches!(self, Kind::Int | Kind::Float | Kind::Currency)
     }
 
-    /// Marker shown after the column name, like VisiData's type characters.
+    /// Marker shown after the column name: a character for the type.
     pub fn marker(self) -> &'static str {
         match self {
             Kind::Int => "#",

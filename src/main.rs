@@ -60,7 +60,7 @@ fn main() {
         }
     }
     if files.is_empty() {
-        // like VisiData: no file, the current directory; piped input, stdin
+        // no file: the current directory; piped input: stdin
         files.push(if std::io::stdin().is_terminal() { ".".into() } else { "-".into() });
     }
 

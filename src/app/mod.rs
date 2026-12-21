@@ -152,7 +152,7 @@ impl<B: Backend> App<B> {
             self.menu = Some(vec![self.menu_hotkey(key).unwrap_or(0), 0]);
             return;
         }
-        // Prefixes: g, z, and gz (as in VisiData's gzy, gzp...).
+        // Prefixes: g, z, and gz (as in gzy, gzp...).
         if (self.prefix.is_empty() && (key == "g" || key == "z")) || (self.prefix == "g" && key == "z") {
             self.prefix.push_str(key);
             return;

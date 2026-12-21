@@ -88,7 +88,7 @@ impl<B: Backend> App<B> {
 }
 
 impl<B: Backend> App<B> {
-    /// A directory as a sheet (VisiData's directory sheet): `..`, then folders, then files, with
+    /// A directory as a sheet: `..`, then folders, then files, with
     /// their size and modification time (UTC). Enter opens the entry under the cursor.
     pub fn open_dir(&mut self, path: &str) -> Res<()> {
         let dir = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;

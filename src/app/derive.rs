@@ -447,7 +447,7 @@ impl<B: Backend> App<B> {
 }
 
 impl<B: Backend> App<B> {
-    /// VisiData's unfurl (zM): a new sheet with one row per item of the cursor column, the other
+    /// Unfurl (zM): a new sheet with one row per item of the cursor column, the other
     /// columns repeated. A list or JSON array gives `<col>_item`; a JSON object or a struct gives
     /// `<col>_key` and `<col>_value`. Rows whose value is empty or not nested are left out.
     pub(super) fn unfurl(&mut self) -> Res<()> {

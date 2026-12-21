@@ -1,4 +1,4 @@
-//! The menu bar: categories with nested submenus, as in VisiData. The Ext category is built at
+//! The menu bar: categories with nested submenus. The Ext category is built at
 //! runtime from the loaded extensions: extension > function category > function.
 
 use super::*;

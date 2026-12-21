@@ -360,7 +360,7 @@ impl<B: Backend> App<B> {
                     format!(" WHERE {}{}", q(SEL), s.table.order())
                 };
                 let select = format!("SELECT {} FROM {}{rows}", cols.join(", "), s.table.q());
-                // Rows as tab-separated text with a header, like VisiData; a column: one value per line.
+                // Rows as tab-separated text with a header; a column: one value per line.
                 let header = cmd != "syscopy-column";
                 let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
                 let sql = format!("COPY ({select}) TO {} (FORMAT csv, DELIMITER '\t', HEADER {header})", lit(&tmp.to_string_lossy()));

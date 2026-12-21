@@ -1,7 +1,13 @@
 [package]
 name = "rustydata"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
+description = "A keyboard-driven terminal spreadsheet built on DuckDB: browse, sort, filter, pivot and query CSV, JSON, Parquet, Excel, DuckDB and SQLite files"
+license = "MIT"
+repository = "https://github.com/0xtter/rustydata"
+readme = "README.md"
+keywords = ["duckdb", "tui", "spreadsheet", "csv", "parquet"]
+categories = ["command-line-utilities", "database"]
 
 [dependencies]
 # DuckDB: compiled from source by default ("bundled"). With --no-default-features, DuckDB's

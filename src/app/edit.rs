@@ -265,7 +265,7 @@ impl<B: Backend> App<B> {
         Ok(())
     }
 
-    /// VisiData's zEnter: the cursor cell (JSON object or array, struct, list) as a sheet.
+    /// zEnter: the cursor cell (JSON object or array, struct, list) as a sheet.
     /// An object gives key/value rows, an array one row per element; values stay JSON.
     pub(super) fn open_cell(&mut self) -> Res<()> {
         let c = self.col()?;

@@ -1,6 +1,6 @@
 # rustydata
 
-A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
+A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 
     nix-shell                      # on NixOS: gives the C++ compiler the bundled DuckDB needs
     cargo build --release
@@ -42,7 +42,7 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
 - **Column names in SQL**: in `=`, `z|` and `z\`, columns are named as shown (renamed, typed or
   computed ones too). In `X`, sheets are queried by name with their columns as shown:
   `SELECT name, qty FROM people`.
-- **Keys** follow VisiData: `hjkl`, `[` `]` sort, `F` frequency, `s/t/u` select, `"` open selection,
+- **Keys**: `hjkl`, `[` `]` sort, `F` frequency, `s/t/u` select, `"` open selection,
   `e` edit, `Enter` dive, `^S` save, `q` quit...
 - **SQL instead of Python**: `=` (new column) and `z|` (select where) take DuckDB SQL expressions.
 - **See the SQL**: `Q` lists the DuckDB statements behind the current sheet; saving with `^S` to a
@@ -50,13 +50,13 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
 - **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
   other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
 - **Multiline**: `v` toggles rows that grow to show whole cell contents.
-- **Unfurl** (`zM`, VisiData's unfurl): the cursor column into rows, in a new sheet: one row per item
+- **Unfurl** (`zM`): the cursor column into rows, in a new sheet: one row per item
   of a list or JSON array (`<col>_item`), or per key of a JSON object or struct (`<col>_key`,
   `<col>_value`), the other columns repeated.
 - **JSON**: `(` expands a JSON column (or text holding JSON, a struct, a list) into one column per key
   or array position; repeat on the new columns to go deeper. `zEnter` opens the cursor cell as a sheet:
   an object as key/value rows, an array as one row per element.
-- **Clipboard** (VisiData keys): `y`/`gy` copy rows, `zy` a cell; `p`/`P` paste rows, `zp` a cell,
+- **Clipboard**: `y`/`gy` copy rows, `zy` a cell; `p`/`P` paste rows, `zp` a cell,
   `gzp` into the selected rows. System clipboard: `Y` row, `gY` selected rows (tab-separated with
   header), `zY` cell, `gzY` column of the selected rows; `zP`/`gzP` paste from it into the cell /
   selected rows. Uses wl-copy/wl-paste, xclip, xsel or pbcopy/pbpaste (else OSC 52 for copying);
@@ -179,3 +179,8 @@ flowchart LR
 
     cargo test --release
     RD_BENCH=big.csv cargo test --release bench -- --ignored --nocapture
+
+## License
+
+MIT, see [LICENSE](LICENSE). The binary includes DuckDB, which is MIT licensed as well
+(Copyright DuckDB Foundation); its notice ships with DuckDB's sources in the `duckdb` crate.
