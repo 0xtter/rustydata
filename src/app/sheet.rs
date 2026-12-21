@@ -49,6 +49,8 @@ pub struct Sheet {
     pub history: Vec<String>,
     /// Rows grow to show whole cell contents (`v`).
     pub multiline: bool,
+    /// `App::data_gen` when this sheet's rows were last counted (for views).
+    pub(crate) seen_gen: u64,
     pub(crate) cache: Option<Cache>,
 }
 

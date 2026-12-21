@@ -514,6 +514,7 @@ impl<B: Backend> App<B> {
             on.join(" AND ")
         );
         self.bg_exec("selecting rows", stmt.clone())?;
+        self.data_gen += 1;
         let n = count_sel(&self.db.conn, &self.sheets[p].table.name).map_err(err)?;
         let s = &mut self.sheets[p];
         s.history.push(stmt);

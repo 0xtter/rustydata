@@ -102,8 +102,9 @@ pub struct App<B: Backend> {
     pub setup: Vec<String>,
     /// Connection for background queries, kept so its session settings last.
     worker: Option<Connection>,
-    /// Id of the sheet drawn last, to refresh a view when it comes back on top.
-    last_top: u64,
+    /// Goes up at every change of data in any sheet; a view whose `seen_gen` is behind is
+    /// recounted and read again (it follows its source).
+    pub(crate) data_gen: u64,
     height: u16,
     /// Keys typed while a background query ran, replayed afterwards.
     pending: std::collections::VecDeque<Event>,
@@ -137,7 +138,7 @@ impl<B: Backend> App<B> {
             clip_paste: None,
             setup: vec![],
             worker: None,
-            last_top: 0,
+            data_gen: 0,
             height: 24,
             pending: Default::default(),
         }

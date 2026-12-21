@@ -123,6 +123,7 @@ impl<B: Backend> App<B> {
             undo: vec![],
             history,
             multiline: false,
+            seen_gen: self.data_gen,
             cache: None,
         });
         Ok(())
@@ -159,6 +160,7 @@ impl<B: Backend> App<B> {
         self.push_undo(u);
         self.log(stmt);
         let nsel = count_sel(&self.db.conn, &table.name).map_err(err)?;
+        self.data_gen += 1;
         let s = self.shm();
         s.cols = sync_cols(&s.cols, &nt.schema);
         s.table = table;
@@ -172,6 +174,7 @@ impl<B: Backend> App<B> {
 
     /// After an UPDATE of the current table.
     pub(super) fn changed(&mut self) -> Res<()> {
+        self.data_gen += 1;
         let n = count_sel(&self.db.conn, &self.sh().table.name).map_err(err)?;
         let s = self.shm();
         s.nsel = n;

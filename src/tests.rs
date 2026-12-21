@@ -1646,3 +1646,20 @@ fn undo_keeps_a_bounded_amount_of_old_tables() {
     t.keys(&["^g"]);
     assert!(t.app.status.contains("0 undo steps") && t.app.status.contains("working database:"), "{}", t.app.status);
 }
+
+#[test]
+fn a_view_on_top_follows_its_source() {
+    let mut t = T::with_csv("viewfresh");
+    t.goto("city");
+    t.keys(&["|", "lyon", "Enter", "z\""]);
+    assert!(t.sheet().table.view);
+    assert_eq!(t.sheet().nrows, 2);
+    // the source changes while the view stays on top: all rows selected there
+    let source = t.app.sheets[0].table.name.clone();
+    t.keys(&["X", &format!("UPDATE \"{source}\" SET __rd_sel = true"), "Enter"]);
+    assert_eq!(t.sheet().nrows, 5, "recounted without leaving the view");
+    assert_eq!(t.strs("name").len(), 5);
+    // nothing changed: no recount needed, the count stays
+    t.keys(&["j", "j"]);
+    assert_eq!(t.sheet().nrows, 5);
+}

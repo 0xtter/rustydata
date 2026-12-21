@@ -59,6 +59,7 @@ impl<B: Backend> App<B> {
     pub(super) fn run_statement(&mut self, sql: &str) -> Res<()> {
         let stmt = format!("{};", sql.trim().trim_end_matches(';'));
         self.bg_exec("running", stmt.clone())?;
+        self.data_gen += 1;
         let first = stmt.split_whitespace().next().unwrap_or("").to_lowercase();
         if ["set", "reset", "use"].contains(&first.as_str()) {
             self.db.conn.execute_batch(&stmt).map_err(err)?;

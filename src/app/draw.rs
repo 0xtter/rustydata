@@ -158,15 +158,13 @@ impl<B: Backend> App<B> {
         // Table: header on row 1, rows from row 2.
         // Column 0 is a gutter marking the cursor and selected rows.
         if let Some(s) = self.sheets.last_mut() {
-            // A view follows its source: recount it when it comes back on top.
-            if s.id != self.last_top {
-                self.last_top = s.id;
-                if s.table.view {
-                    let sql = format!("SELECT count(*) FROM {}", s.table.q());
-                    if let Ok(n) = self.db.conn.query_row(&sql, [], |r| r.get::<_, i64>(0)) {
-                        s.nrows = n as u64;
-                        s.cache = None;
-                    }
+            // A view follows its source: recount it when some data changed since it was read.
+            if s.table.view && s.seen_gen != self.data_gen {
+                s.seen_gen = self.data_gen;
+                let sql = format!("SELECT count(*) FROM {}", s.table.q());
+                if let Ok(n) = self.db.conn.query_row(&sql, [], |r| r.get::<_, i64>(0)) {
+                    s.nrows = n as u64;
+                    s.cache = None;
                 }
             }
             s.clamp();
