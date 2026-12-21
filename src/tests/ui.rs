@@ -1,0 +1,257 @@
+//! Menus, prompts, history.
+
+use super::*;
+
+#[test]
+fn menu_lists_every_command_once() {
+    use crate::app::{menu_commands, MENU};
+    let all = menu_commands();
+    for cmd in COMMANDS.iter().map(|c| &c.name) {
+        let n = all.iter().filter(|c| *c == cmd).count();
+        assert_eq!(n, 1, "{cmd} is {n} times in the menu");
+    }
+    for cmd in &all {
+        assert!(COMMANDS.iter().any(|c| c.name == *cmd), "menu has unknown {cmd}");
+    }
+    let hot: std::collections::HashSet<char> = MENU.iter().map(|m| m.1).collect();
+    assert_eq!(hot.len(), MENU.len(), "hotkeys are unique");
+    assert!(MENU.iter().all(|m| m.0.to_lowercase().contains(m.1)), "hotkey letter is in the label");
+}
+
+#[test]
+fn menu_runs_commands() {
+    let mut t = T::with_csv("menu");
+    t.goto("amount");
+    // Alt+o opens Sort; second item is sort-desc
+    t.keys(&["M-o"]);
+    assert_eq!(t.app.menu, Some(vec![6, 0]));
+    assert!(t.screen().contains("sort descending by this column"), "{}", t.screen());
+    t.keys(&["Down", "Enter"]);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
+    // F10, wrap left to Help, run it
+    t.keys(&["F10", "Left", "Enter"]);
+    assert_eq!(t.sheet().name, "help");
+    t.keys(&["q", "F10", "Right", "Esc", "j"]);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.sheet().cur_row, 1, "keys work again after Esc");
+    // a prompting command from the menu
+    t.goto("name");
+    t.keys(&["M-s", "Enter", "eve", "Enter"]);
+    assert_eq!(t.sheet().cur_row, 4, "{}", t.app.status);
+}
+
+#[test]
+fn nested_submenus() {
+    use crate::app::MenuNode;
+    let mut t = T::with_csv("submenus");
+    t.goto("price");
+    // Column > Type > set type currency: down to "Type", in, down twice, run
+    t.keys(&["M-c"]);
+    let lists = t.app.menu_lists(t.app.menu.as_ref().unwrap());
+    assert_eq!(lists.len(), 1);
+    assert!(matches!(&lists[0][0], MenuNode::Sub(l, _) if l == "Show and hide"));
+    t.keys(&["Down", "Down", "Right"]);
+    assert_eq!(t.app.menu, Some(vec![3, 2, 0]));
+    let screen = t.screen();
+    assert!(screen.contains("Type") && screen.contains("set type integer"), "two boxes open:\n{screen}");
+    t.keys(&["Down", "Down", "Enter"]);
+    assert_eq!(t.app.menu, None);
+    assert_eq!(t.strs("price")[0], "1200.5", "currency type applied");
+    // Left goes back up one level, Left at the top switches category
+    t.keys(&["M-c", "Down", "Right", "Left"]);
+    assert_eq!(t.app.menu, Some(vec![3, 1]));
+    t.keys(&["Left"]);
+    assert_eq!(t.app.menu, Some(vec![2, 0]));
+    // Enter on a submenu opens it too
+    t.keys(&["Esc", "M-r", "Down", "Enter"]);
+    assert_eq!(t.app.menu, Some(vec![4, 1, 0]));
+    // Right on an entry without a submenu (deep inside Row): the next category, Select
+    t.keys(&["Right"]);
+    assert_eq!(t.app.menu, Some(vec![5, 0]));
+}
+
+#[test]
+fn prompt_history_and_persistence() {
+    let mut t = T::with_csv("history");
+    let file = t.dir.join("state/history");
+    t.app.load_history(file.clone());
+    t.keys(&["X", "SELECT 1 AS one", "Enter", "q"]);
+    t.keys(&["X", "SELECT 2 AS two", "Enter", "q"]);
+    // Up: the last query, Up again: the one before, Down: back to the newer one
+    t.keys(&["X", "Up", "Up", "Down", "Enter"]);
+    assert_eq!(t.names(), v(&["two"]));
+    t.keys(&["q", "X", "Up", "Up", "Enter"]);
+    assert_eq!(t.names(), v(&["one"]));
+    // Down past the newest entry gives back what was typed
+    t.keys(&["q", "X", "SELECT 3 AS th", "Up", "Down", "ree", "Enter"]);
+    assert_eq!(t.names(), v(&["three"]));
+    // each prompt has its own history; it is kept in the file for the next run
+    t.keys(&["q", "=", "amount + 1", "Enter"]);
+    let mut again = T::with_csv("history2");
+    again.app.load_history(file);
+    again.keys(&["X", "Up", "Enter"]);
+    assert_eq!(again.names(), v(&["three"]));
+    again.keys(&["q", "=", "Up", "Enter"]);
+    assert!(again.names().contains(&"amount + 1".to_string()), "{:?}", again.names());
+}
+
+#[test]
+fn backspace_menu_does_not_inherit_row_colors() {
+    use ratatui::style::Color;
+    let mut t = T::with_csv("menucolor");
+    // cursor on row 0 (screen row 2) has the gray band; the menu box covers it
+    t.keys(&["Bksp", "Down"]);
+    assert_eq!(t.app.menu, Some(vec![0, 1]));
+    let buf = t.app.term.backend().buffer().clone();
+    // the first menu entry (not the selected one) is drawn on screen row 2, the cursor row
+    let row: String = (0..buf.area.width).map(|x| buf[(x, 2)].symbol()).collect();
+    assert!(row.contains("open a file or a directory"), "{row}");
+    let x = row[..row.find("open a file").unwrap()].chars().count() as u16 + 1;
+    let cell = &buf[(x, 2)];
+    assert_eq!(cell.bg, Color::Reset, "menu text must not keep the cursor band");
+    assert_eq!(cell.fg, Color::Reset);
+    t.keys(&["Bksp"]);
+    assert_eq!(t.app.menu, None, "Backspace closes it again");
+}
+
+#[test]
+fn prompt_scrolls_to_the_cursor() {
+    use crate::app::{scroll_to_cursor, UNICODE};
+    let g = &UNICODE;
+    // fits: unchanged
+    assert_eq!(scroll_to_cursor("abc", 3, 10, g), ("abc".into(), 3));
+    // cursor at the end of a long text: the end is shown, cursor inside the room
+    let text: String = ('a'..='z').collect();
+    let (shown, cx) = scroll_to_cursor(&text, text.len(), 10, g);
+    assert!(shown.starts_with('…') && shown.ends_with('z'), "{shown}");
+    assert!(cx < 10 && shown.chars().count() <= 10, "{shown} {cx}");
+    assert_eq!(shown.chars().nth(cx - 1), Some('z'));
+    // cursor at the start: the start is shown, the cut end marked
+    let (shown, cx) = scroll_to_cursor(&text, 0, 10, g);
+    assert!(shown.starts_with('a') && shown.ends_with('…') && cx == 0, "{shown}");
+    // cursor in the middle stays visible, on the right character
+    let (shown, cx) = scroll_to_cursor(&text, 15, 10, g);
+    assert_eq!(shown.chars().nth(cx), Some('p'), "{shown} {cx}");
+    // wide characters
+    let (shown, cx) = scroll_to_cursor(&"日本".repeat(10), 60, 9, g);
+    assert!(cx <= 8 && shown.ends_with('本'), "{shown} {cx}");
+}
+
+#[test]
+fn long_prompt_is_drawn_around_the_cursor() {
+    let mut t = T::with_csv("promptdraw");
+    let text = format!("{}END", "x".repeat(200));
+    t.app.prompt_line = Some(("new column = (SQL expression) ".into(), text.clone(), text.len()));
+    t.app.draw();
+    let last = t.screen().lines().last().unwrap().to_string();
+    assert!(last.contains("xxxEND"), "{last}");
+    let cur = t.app.term.get_cursor_position().unwrap();
+    assert!(cur.x < 100, "{cur:?}");
+    assert_eq!(&last.chars().nth(cur.x as usize - 1).map(String::from).unwrap(), "D");
+}
+
+#[test]
+fn ext_menu_and_functions_sheet() {
+    use crate::app::{categories, MenuAct, MenuNode};
+    let mut t = T::with_csv("functions");
+    let ext = categories().iter().position(|c| c.0 == "Ext").unwrap();
+    t.keys(&["M-x"]);
+    assert_eq!(t.app.menu, Some(vec![ext, 0]));
+    let items = t.app.menu_items(ext);
+    assert_eq!(items[0].label(), "all functions (as a sheet)");
+    assert!(matches!(items.last().unwrap(), MenuNode::Item(i) if matches!(i.act, MenuAct::Cmd("load-extension"))));
+    // extension > category > function
+    let core = items.iter().position(|i| i.label().starts_with("core_functions (")).expect("core_functions in the Ext menu");
+    let MenuNode::Sub(_, children) = &items[core] else { panic!("extension is a submenu") };
+    assert_eq!(children[0].label(), "all core_functions functions (as a sheet)");
+    let MenuNode::Sub(cat, funcs) = &children[1] else { panic!("categories are submenus") };
+    assert!(cat.ends_with(')'), "{cat}");
+    assert!(funcs.iter().all(|f| matches!(f, MenuNode::Item(i) if matches!(i.act, MenuAct::UseFunction { .. }))));
+    // all functions as a sheet, find upper, Enter: back on the data with = prefilled
+    t.keys(&["Enter"]);
+    assert_eq!(t.sheet().name, "all_functions");
+    assert!(t.sheet().nrows > 300, "{}", t.sheet().nrows);
+    assert_eq!(t.names(), v(&["function", "extension", "type", "signature", "returns", "description", "examples"]));
+    t.keys(&["/", "^upper$", "Enter"]);
+    let r = t.sheet().cur_row as usize;
+    assert_eq!(t.strs("signature")[r], "upper(string VARCHAR)");
+    t.keys(&["Enter", "Enter"]);
+    assert_eq!(t.sheet().name, "people");
+    assert_eq!(t.strs("upper(\"name\")")[0], "ALICE");
+    // an aggregate opens a query
+    t.goto("amount");
+    t.keys(&["M-x", "Enter", "/", "^max$", "Enter", "Enter", "Enter"]);
+    assert_eq!(t.sheet().name, "query");
+    assert_eq!(t.col(&t.names()[0]), vec![Some("10".to_string())]);
+    // one extension's functions, through its submenu
+    t.keys(&["q", "M-x"]);
+    for _ in 0..core {
+        t.keys(&["Down"]);
+    }
+    t.keys(&["Right", "Enter"]);
+    assert_eq!(t.sheet().name, "core_functions_functions");
+    assert!(t.strs("extension").iter().all(|e| e == "core_functions"));
+}
+
+#[test]
+fn prompt_shell_keys_and_history_search() {
+    let mut t = T::with_csv("promptkeys");
+    // Ctrl-W cuts the last word, Ctrl-A / Ctrl-E move, Ctrl-K cuts to the end
+    t.keys(&["X", "SELECT 1 AS wrong", "^w", "right", "Enter"]);
+    assert_eq!(t.names(), v(&["right"]));
+    t.keys(&["q", "X", "SELECT 2 AS two FROM nowhere", "^a", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^f", "^k", "Enter"]);
+    assert_eq!(t.names(), v(&["two"]), "{}", t.app.status);
+    // Ctrl-R: fuzzy search in this prompt's history, Enter takes the match, Enter again runs it
+    t.keys(&["q", "X", "^r", "rgt", "Enter", "Enter"]);
+    assert_eq!(t.names(), v(&["right"]));
+    // Esc leaves the search with the line as it was
+    t.keys(&["q", "X", "SELECT 3 AS three", "^r", "two", "Esc", "Enter"]);
+    assert_eq!(t.names(), v(&["three"]));
+    // Up in the search goes to the next match
+    t.keys(&["q", "X", "^r", "SELECT", "Up", "Enter", "Enter"]);
+    // matches, most recent first: three, right (run again just above), two
+    assert_eq!(t.names(), v(&["right"]), "the second match");
+}
+
+#[test]
+fn history_window_is_drawn_above_the_prompt() {
+    use crate::app::Popup;
+    let mut t = T::with_csv("histwin");
+    t.app.prompt_line = Some(("SQL: ".into(), "SELECT 2".into(), 8));
+    t.app.prompt_popup = Some(Popup { title: "history · ↑↓".into(), items: v(&["SELECT 2", "SELECT 1"]), sel: 0 });
+    t.app.draw();
+    let s = t.screen();
+    let lines: Vec<&str> = s.lines().collect();
+    let n = lines.len();
+    // status line (prompt), then the window: bottom border, newest entry, older one, top border
+    assert!(lines[n - 1].starts_with("SQL: SELECT 2"), "{s}");
+    assert!(lines[n - 2].starts_with('╰'), "{s}");
+    assert!(lines[n - 3].contains("SELECT 2") && lines[n - 4].contains("SELECT 1"), "{s}");
+    assert!(lines[n - 5].starts_with('╭') && lines[n - 5].contains("history"), "{s}");
+}
+
+#[test]
+fn history_is_kept_per_kind_of_prompt() {
+    let mut t = T::with_csv("histkinds");
+    let file = t.dir.join("state/history");
+    // a file from before the kinds: full labels; a cell label and a y/n answer are dropped
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "SQL: \tSELECT 9 AS old\nprice: \t$1\nx exists, overwrite? (y/n) \ty\n").unwrap();
+    t.app.load_history(file.clone());
+    t.keys(&["X", "Up", "Enter"]);
+    assert_eq!(t.names(), v(&["old"]), "old SQL entries are found under sql");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.starts_with("sql\tSELECT 9 AS old") && !saved.contains("price") && !saved.contains("overwrite"), "{saved}");
+    // edits of different columns share one history of values
+    t.keys(&["q"]);
+    t.goto("city");
+    t.keys(&["e", "^u", "Rome", "Enter"]);
+    t.goto("name");
+    t.keys(&["j", "e", "^u", "Up", "Enter"]);
+    assert_eq!(t.strs("name")[1], "Rome");
+    // a yes/no question is not kept
+    let out = format!("{}/o.csv", t.dir.display());
+    t.keys(&["^s", "^u", &out, "Enter", "^s", "^u", &out, "Enter", "y", "Enter"]);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("\ty\n"));
+}
