@@ -30,7 +30,7 @@ fn menu_runs_commands() {
     assert_eq!(t.app.menu, None);
     assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
     // F10, wrap left to Help, run it
-    t.keys(&["F10", "Left", "Enter"]);
+    t.keys(&["F10", "Left", "Down", "Enter"]); // Help: the palette, then the list of commands
     assert_eq!(t.sheet().name, "help");
     t.keys(&["q", "F10", "Right", "Esc", "j"]);
     assert_eq!(t.app.menu, None);
@@ -257,3 +257,17 @@ fn history_is_kept_per_kind_of_prompt() {
     t.keys(&["^s", "^u", &out, "Enter", "^s", "^u", &out, "Enter", "y", "Enter"]);
     assert!(!std::fs::read_to_string(&file).unwrap().contains("\ty\n"));
 }
+
+#[test]
+fn command_palette() {
+    let mut t = T::with_csv("palette");
+    t.goto("amount");
+    // Space, a few letters (spaces ignored), Enter: the best match runs
+    t.keys(&[" ", "sort desc", "Enter"]);
+    assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
+    // a word of the description works too: "frequency" finds freq-col
+    t.keys(&[" ", "frequency table of this", "Enter"]);
+    assert!(t.sheet().name.ends_with("_freq"), "{}", t.sheet().name);
+    // Esc closes it without running anything
+    t.keys(&["q", " ", "quit", "Esc"]);
+    assert_eq!((t.app.sheets.len(), t.app.prompt_popup.is_none()), (1, true));}

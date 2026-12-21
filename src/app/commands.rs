@@ -129,6 +129,7 @@ pub const COMMANDS: &[Command] = &[
     any("zX", "load-extension", "list DuckDB extensions, core and community; Enter installs and loads one"),
     any("Q", "show-sql", "show the DuckDB SQL that built this sheet (save as .sql to keep it)"),
     any("^H F1 z?", "help", "list the commands"),
+    any("Space", "command-palette", "find a command by name or description, and run it"),
     any("q", "quit-sheet", "close this sheet"),
     any("gq ^Q", "quit-all", "quit"),
 ];

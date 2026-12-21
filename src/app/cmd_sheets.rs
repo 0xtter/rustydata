@@ -123,6 +123,16 @@ impl<B: Backend> App<B> {
                 self.run_sql(&sql)?;
             }
             "load-extension" => self.open_extensions(None)?,
+            "command-palette" => {
+                let width = COMMANDS.iter().map(|c| c.name.len()).max().unwrap_or(0);
+                let items: Vec<String> = COMMANDS.iter().map(|c| format!("{:<width$}  {}  [{}]", c.name, c.help, c.keys)).collect();
+                if let Some(i) = self.pick("command: ", &items) {
+                    let name = COMMANDS[i].name;
+                    if name != "command-palette" {
+                        self.exec(name)?;
+                    }
+                }
+            }
             "help" => {
                 let rows: Vec<Vec<String>> = COMMANDS.iter().map(|c| vec![c.keys.into(), c.name.into(), c.help.into()]).collect();
                 let select = values_select(&["keys", "command", "description"], &rows);

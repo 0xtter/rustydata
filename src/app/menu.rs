@@ -96,7 +96,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         ],
     ),
     ("Sheet", 't', &[Cmd("toggle-multiline"), Cmd("columns-sheet"), Cmd("sheets-sheet"), Cmd("show-sql"), Cmd("undo"), Cmd("info")]),
-    ("Help", 'h', &[Cmd("help")]),
+    ("Help", 'h', &[Cmd("command-palette"), Cmd("help")]),
 ];
 
 #[derive(Clone)]

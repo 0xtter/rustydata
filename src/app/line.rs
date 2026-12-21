@@ -168,10 +168,19 @@ pub fn fuzzy_score(query: &str, entry: &str) -> Option<(usize, usize)> {
 
 /// History entries (oldest first) matching `query`, best first; ties go to the most recent.
 pub fn search(past: &[String], query: &str) -> Vec<String> {
-    let mut hits: Vec<(usize, usize, usize, &String)> =
-        past.iter().enumerate().filter_map(|(i, e)| fuzzy_score(query, e).map(|(g, s)| (g, s, usize::MAX - i, e))).collect();
+    ranked(past, query, true).into_iter().map(|i| past[i].clone()).collect()
+}
+
+/// Indexes of the `items` matching `query`, best first; ties go to the latest item when
+/// `latest_first`, else to the first one.
+pub fn ranked(items: &[String], query: &str, latest_first: bool) -> Vec<usize> {
+    let mut hits: Vec<(usize, usize, usize, usize)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| fuzzy_score(query, e).map(|(g, s)| (g, s, if latest_first { usize::MAX - i } else { i }, i)))
+        .collect();
     hits.sort();
-    hits.into_iter().map(|h| h.3.clone()).collect()
+    hits.into_iter().map(|h| h.3).collect()
 }
 
 #[cfg(test)]

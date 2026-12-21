@@ -99,6 +99,8 @@ pub fn keyname(k: &KeyEvent) -> Option<String> {
         KeyCode::Down if shift => "S-Down".into(),
         KeyCode::Char(c) if alt => format!("M-{c}"),
         KeyCode::Char(c) if ctrl => format!("^{}", c.to_ascii_uppercase()),
+        // a name: keys in the command table are separated by spaces
+        KeyCode::Char(' ') => "Space".into(),
         KeyCode::Char(c) => c.to_string(),
         KeyCode::Enter => "Enter".into(),
         KeyCode::Esc => "Esc".into(),
@@ -477,6 +479,50 @@ impl<B: Backend> App<B> {
         }
     }
 
+
+    /// Fuzzy picker: typing filters `items` (in the window above the prompt), Up/Down choose,
+    /// Enter returns the chosen item's index, Esc None.
+    pub(super) fn pick(&mut self, label: &str, items: &[String]) -> Option<usize> {
+        let mut q = Line::new("");
+        let mut sel = 0;
+        let result = loop {
+            let hits = line::ranked(items, &q.string(), false);
+            sel = sel.min(hits.len().saturating_sub(1));
+            self.prompt_line = Some((label.to_string(), q.string(), q.byte_pos()));
+            let title = format!("{}/{} · ↑↓ choose · Enter run · Esc close", hits.len(), items.len());
+            self.prompt_popup = Some(Popup { title, items: hits.iter().map(|&i| items[i].clone()).collect(), sel });
+            self.draw();
+            let k = match self.next_event() {
+                Ev::Event(Event::Key(k)) if k.kind == KeyEventKind::Press => k,
+                Ev::Event(Event::Paste(p)) => {
+                    q.insert(&p);
+                    sel = 0;
+                    continue;
+                }
+                Ev::End => break None,
+                _ => continue,
+            };
+            let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+            match k.code {
+                KeyCode::Enter => break hits.get(sel).copied(),
+                KeyCode::Esc => break None,
+                KeyCode::Char('c' | 'g') if ctrl => break None,
+                // Up goes up the list, away from the best match next to the prompt
+                KeyCode::Up => sel += 1,
+                KeyCode::Char('p') if ctrl => sel += 1,
+                KeyCode::Down => sel = sel.saturating_sub(1),
+                KeyCode::Char('n') if ctrl => sel = sel.saturating_sub(1),
+                _ => {
+                    if q.key(&k) == line::Edit::Changed {
+                        sel = 0;
+                    }
+                }
+            }
+        };
+        self.prompt_line = None;
+        self.prompt_popup = None;
+        result
+    }
 
     /// Line editor on the status line, with shell keys (see `line.rs`). Up/Down walk this prompt's
     /// history, shown in a small window above; Ctrl-R searches it (fzf-like). None when cancelled.
