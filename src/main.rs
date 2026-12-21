@@ -134,12 +134,11 @@ fn main() {
     // Statements first, in order (an ATTACH before the query that reads it); then files and
     // queries, the first one ending on top of the stack (q goes to the next one).
     for s in &sources {
-        if let Source::Sql(sql) = s {
-            if !app::is_query(sql) {
-                if let Err(e) = app.run_sql(sql) {
-                    errors.push(format!("{sql}: {e}"));
-                }
-            }
+        if let Source::Sql(sql) = s
+            && !app::is_query(sql)
+            && let Err(e) = app.run_sql(sql)
+        {
+            errors.push(format!("{sql}: {e}"));
         }
     }
     for s in sources.iter().rev() {
