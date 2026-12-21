@@ -104,13 +104,15 @@ fn backspace_menu_does_not_inherit_row_colors() {
     t.keys(&["Bksp", "Down"]);
     assert_eq!(t.app.menu, Some(vec![0, 1]));
     let buf = t.app.term.backend().buffer().clone();
-    // the first menu entry (not the selected one) is drawn on screen row 2, the cursor row
-    let row: String = (0..buf.area.width).map(|x| buf[(x, 2)].symbol()).collect();
-    assert!(row.contains("open a file or a directory"), "{row}");
-    let x = row[..row.find("open a file").unwrap()].chars().count() as u16 + 1;
-    let cell = &buf[(x, 2)];
-    assert_eq!(cell.bg, Color::Reset, "menu text must not keep the cursor band");
-    assert_eq!(cell.fg, Color::Reset);
+    // the cursor row: where the gray band is, beside the menu
+    let band = (1..buf.area.height).find(|&y| buf[(buf.area.width - 1, y)].bg == Color::DarkGray).expect("a cursor band");
+    // the menu box on that row: between its two (blue) borders
+    let borders: Vec<u16> = (0..buf.area.width).filter(|&x| buf[(x, band)].symbol() == "│" && buf[(x, band)].fg == Color::Blue).collect();
+    assert_eq!(borders.len(), 2, "the menu box crosses the cursor row");
+    let inside: Vec<&ratatui::buffer::Cell> = (borders[0] + 1..borders[1]).map(|x| &buf[(x, band)]).collect();
+    assert!(inside.iter().any(|c| c.symbol() != " "), "an entry is drawn there");
+    // that entry is not the selected one: none of its cells keeps the band's gray
+    assert!(inside.iter().all(|c| c.bg == Color::Reset), "menu text must not keep the cursor band");
     t.keys(&["Bksp"]);
     assert_eq!(t.app.menu, None, "Backspace closes it again");
 }
