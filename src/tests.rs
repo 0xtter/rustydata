@@ -1268,6 +1268,17 @@ fn failing_cells_show_their_error() {
     // the other columns are shown as usual
     assert_eq!(cache.rows[0].cells[0].as_deref(), Some("alice"));
     assert!(t.screen().contains("alice") && t.screen().contains("boom"), "{}", t.screen());
+    // a function TRY accepts (a conversion): the working cells come from one query
+    t.goto("amount");
+    t.keys(&["=", "CAST(CASE WHEN amount > 5 THEN 'x' ELSE CAST(amount AS VARCHAR) END AS INTEGER)", "Enter"]);
+    t.keys(&[]);
+    let s = t.sheet();
+    let cache = s.cache.as_ref().unwrap();
+    let j = s.vis().iter().position(|&i| s.cols[i].name.starts_with("CAST(CASE")).unwrap();
+    let errs: Vec<bool> = cache.rows.iter().map(|r| r.errs.contains(&j)).collect();
+    assert_eq!(errs, vec![true, false, true, true, false]);
+    assert!(cache.rows[0].cells[j].as_deref().unwrap().contains("Conversion"), "{:?}", cache.rows[0].cells[j]);
+    assert_eq!((cache.rows[1].cells[j].as_deref(), cache.rows[4].cells[j].as_deref()), (Some("3"), Some("1")));
 }
 
 #[test]

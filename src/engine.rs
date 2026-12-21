@@ -354,8 +354,14 @@ pub struct Row {
 
 /// Rows `start..end` of the given columns, as display strings.
 pub fn fetch(c: &Connection, t: &str, view: bool, cols: &[&Column], start: u64, end: u64) -> duckdb::Result<Vec<Row>> {
+    let shown: Vec<String> = cols.iter().map(|c| c.display()).collect();
+    fetch_exprs(c, t, view, &shown, start, end)
+}
+
+/// Rows `start..end` of the given display expressions (text).
+fn fetch_exprs(c: &Connection, t: &str, view: bool, exprs: &[String], start: u64, end: u64) -> duckdb::Result<Vec<Row>> {
     let mut sel = vec![q(SEL)];
-    sel.extend(cols.iter().map(|c| c.display()));
+    sel.extend(exprs.iter().cloned());
     // A view keeps the scan order of its tables (preserve_insertion_order), so LIMIT/OFFSET is stable.
     let (sql, a, b) = if view {
         (format!("SELECT {} FROM {} LIMIT ? OFFSET ?", sel.join(", "), q(t)), (end - start) as i64, start as i64)
@@ -363,7 +369,7 @@ pub fn fetch(c: &Connection, t: &str, view: bool, cols: &[&Column], start: u64, 
         (format!("SELECT {} FROM {} WHERE rowid >= ? AND rowid < ? ORDER BY rowid", sel.join(", "), q(t)), start as i64, end as i64)
     };
     let mut s = c.prepare(&sql)?;
-    let n = cols.len();
+    let n = exprs.len();
     s.query_map([a, b], |r| {
         Ok(Row { sel: r.get(0)?, cells: (1..=n).map(|i| r.get(i)).collect::<duckdb::Result<_>>()?, errs: vec![] })
     })?
@@ -404,9 +410,11 @@ pub fn dedupe(names: &mut [String]) {
     }
 }
 
+
 /// Like `fetch`, but a column whose expression fails (a computed column calling a function that
 /// errors on some values) does not hide the others: its failing cells hold the error message,
-/// listed in `Row::errs`.
+/// listed in `Row::errs`. Per failing column: one query with TRY() for the cells that work, then
+/// one query for each cell TRY left empty, to tell an empty value from an error.
 pub fn fetch_tolerant(c: &Connection, t: &str, view: bool, cols: &[&Column], start: u64, end: u64) -> duckdb::Result<Vec<Row>> {
     match fetch(c, t, view, cols, start, end) {
         Ok(rows) => return Ok(rows),
@@ -414,23 +422,33 @@ pub fn fetch_tolerant(c: &Connection, t: &str, view: bool, cols: &[&Column], sta
         Err(_) => {}
     }
     // The rows themselves (and their selection) must be readable; the columns are tried one by one.
-    let mut rows = fetch(c, t, view, &[], start, end)?;
+    let mut rows = fetch_exprs(c, t, view, &[], start, end)?;
+    let cell = |e: &str, at: u64| -> Result<Option<String>, String> {
+        fetch_exprs(c, t, view, &[e.to_string()], at, at + 1)
+            .map(|mut one| one.pop().and_then(|mut o| o.cells.pop().flatten()))
+            .map_err(|e| e.to_string().lines().next().unwrap_or("error").to_string())
+    };
     for (j, col) in cols.iter().enumerate() {
-        match fetch(c, t, view, &[col], start, end) {
-            Ok(one) => rows.iter_mut().zip(one).for_each(|(r, mut o)| r.cells.push(o.cells.pop().flatten())),
-            Err(_) => {
-                // cell by cell: the failing ones get their error
-                for (k, r) in rows.iter_mut().enumerate() {
-                    let at = start + k as u64;
-                    match fetch(c, t, view, &[col], at, at + 1) {
-                        Ok(mut one) => r.cells.push(one.pop().and_then(|mut o| o.cells.pop().flatten())),
-                        Err(e) => {
-                            let msg = e.to_string();
-                            r.cells.push(Some(msg.lines().next().unwrap_or("error").to_string()));
-                            r.errs.push(j);
-                        }
+        let shown = col.display();
+        if let Ok(one) = fetch_exprs(c, t, view, &[shown.clone()], start, end) {
+            rows.iter_mut().zip(one).for_each(|(r, mut o)| r.cells.push(o.cells.pop().flatten()));
+            continue;
+        }
+        // TRY gives the working cells at once (not every function allows it: then all cell by cell)
+        let tried: Vec<Option<String>> = match fetch_exprs(c, t, view, &[format!("TRY({shown})")], start, end) {
+            Ok(one) => one.into_iter().map(|mut o| o.cells.pop().flatten()).collect(),
+            Err(_) => vec![None; rows.len()],
+        };
+        for (k, r) in rows.iter_mut().enumerate() {
+            match tried.get(k).cloned().flatten() {
+                Some(v) => r.cells.push(Some(v)),
+                None => match cell(&shown, start + k as u64) {
+                    Ok(v) => r.cells.push(v),
+                    Err(msg) => {
+                        r.cells.push(Some(msg));
+                        r.errs.push(j);
                     }
-                }
+                },
             }
         }
     }
