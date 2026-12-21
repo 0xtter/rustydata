@@ -13,11 +13,15 @@ use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthStr;
 
 mod clipboard; // system clipboard
+mod cmd_columns; // commands on columns and sorting
+mod cmd_move; // commands moving the cursor and searching
+mod cmd_rows; // commands on rows, cells and selection
+mod cmd_sheets; // commands on sheets, data, files and SQL
 mod commands; // command table
 mod derive; // new sheets from a sheet: frequency, dive, pivot, melt, join, functions
 mod draw; // screen drawing, prompt line, key names
 mod edit; // editing cells, rows and columns; selection; JSON expand
-mod exec; // the command dispatcher
+mod exec; // the command dispatcher (turns a view into a table when needed)
 mod files; // opening and saving files
 mod history; // prompt history, kept between runs
 mod line; // the prompt line editor (shell keys) and fuzzy history search

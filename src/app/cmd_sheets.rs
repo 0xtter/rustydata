@@ -1,0 +1,130 @@
+//! Commands opening, deriving, saving and closing sheets, and running SQL.
+
+use super::*;
+
+impl<B: Backend> App<B> {
+    /// Runs `cmd` if it is one of the sheets, data, files and SQL commands; false when it is not.
+    pub(super) fn exec_sheets(&mut self, cmd: &str) -> Res<bool> {
+        match cmd {
+            "dive" => self.dive(false, false)?,
+            "dive-copy" => self.dive(false, true)?,
+            "dive-selected" => self.dive(true, false)?,
+            "freq-col" | "freq-keys" => self.freq(cmd == "freq-keys")?,
+            "describe" => {
+                let s = self.sh();
+                let cols: Vec<String> = s.vis().iter().map(|&i| s.cols[i].aliased()).collect();
+                if cols.is_empty() {
+                    return Err("no visible column".into());
+                }
+                let select = format!("SELECT *, false AS {} FROM (SUMMARIZE (SELECT {} FROM {}))", q(SEL), cols.join(", "), s.table.q());
+                let name = format!("{}_describe", s.name);
+                self.push_new("describing", name, select, SheetKind::Meta, &[], self.sh().history.clone())?;
+            }
+            "columns-sheet" => {
+                let s = self.sh();
+                let rows: Vec<Vec<String>> = s
+                    .cols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let src = match &c.src {
+                            Src::Base(b) => b.clone(),
+                            Src::Expr(e) => e.clone(),
+                        };
+                        let ty = match c.cast {
+                            Some(_) => format!("{:?}", c.kind()).to_lowercase(),
+                            None => c.ty.clone(),
+                        };
+                        vec![i.to_string(), c.name.clone(), ty, c.width.to_string(), c.hidden.to_string(), c.key.to_string(), c.aggs.join(" "), src]
+                    })
+                    .collect();
+                // hidden columns last
+                let mut rows = rows;
+                rows.sort_by_key(|r| r[4] == "true");
+                let select = values_select(&["#", "name", "type", "width", "hidden", "key", "aggregators", "source"], &rows);
+                let (name, id) = (format!("{}_columns", s.name), s.id);
+                self.push_new("listing", name, select, SheetKind::Columns { parent: id }, &[], vec![])?;
+                self.shm().cols[0].hidden = true;
+            }
+            "sheets-sheet" => {
+                let rows: Vec<Vec<String>> =
+                    self.sheets.iter().map(|s| vec![s.id.to_string(), s.name.clone(), s.nrows.to_string(), s.cols.len().to_string()]).collect();
+                let select = values_select(&["id", "name", "rows", "columns"], &rows);
+                self.push_new("listing", "sheets".into(), select, SheetKind::Sheets, &[], vec![])?;
+                self.shm().cols[0].hidden = true;
+            }
+            "pivot" => self.pivot()?,
+            "unfurl-col" => self.unfurl()?,
+            "melt" => self.melt()?,
+            "join" => self.join()?,
+            "open-file" => {
+                let p = self.ask("open: ", "")?;
+                self.open(&p)?;
+            }
+            "open-file-opts" => {
+                let p = self.ask("open: ", "")?;
+                let o = self.ask("reader options (e.g. sample_size=-1, all_varchar=true): ", "")?;
+                self.open_with(&p, Some(o))?;
+            }
+            "save" => self.save()?,
+            "reload" => {
+                let SheetKind::Data { source: Some(src) } = &self.sh().kind else { return Err("this sheet has no file to reload".into()) };
+                let select = format!("SELECT *, false AS {} FROM {src}", q(SEL));
+                self.replace_table("reloading", select)?;
+                let cols = sync_cols(&[], &schema(&self.db.conn, &self.sh().table.name).map_err(err)?);
+                let s = self.shm();
+                s.sort.clear();
+                s.cols = cols;
+                self.msg("reloaded");
+            }
+            "undo" => {
+                let u = self.shm().undo.pop().ok_or("nothing to undo")?;
+                match u {
+                    Undo::Snap { table, cols, nrows, sort, history } => {
+                        let s = self.shm();
+                        (s.table, s.cols, s.nrows, s.sort, s.history) = (table, cols, nrows, sort, history);
+                        s.clamp();
+                        self.changed()?;
+                    }
+                    Undo::Cell { row, base, ty, old } => self.set_cell(row, &base, &ty, old)?,
+                }
+                self.msg("undone");
+            }
+            "info" => {
+                let s = self.sh();
+                let msg = format!(
+                    "{}: {} rows, {} columns ({} hidden), {} selected, table {}",
+                    s.name,
+                    s.nrows,
+                    s.cols.len(),
+                    s.cols.iter().filter(|c| c.hidden).count(),
+                    s.nsel,
+                    s.table.name
+                );
+                self.msg(msg);
+            }
+            "show-sql" => {
+                let s = self.sh();
+                let rows: Vec<Vec<String>> = self.setup.iter().cloned().chain(s.sql_lines()).enumerate().map(|(i, l)| vec![(i + 1).to_string(), l]).collect();
+                let name = format!("{}_sql", s.name);
+                self.push_new("listing", name, values_select(&["step", "sql"], &rows), SheetKind::Meta, &[], vec![])?;
+                let w = self.term.size().map(|s| s.width).unwrap_or(80);
+                self.shm().cols[1].width = w.saturating_sub(6).max(20);
+            }
+            "sql" => {
+                let sql = self.ask("SQL: ", "")?;
+                self.run_sql(&sql)?;
+            }
+            "load-extension" => self.open_extensions(None)?,
+            "help" => {
+                let rows: Vec<Vec<String>> = COMMANDS.iter().map(|c| vec![c.keys.into(), c.name.into(), c.help.into()]).collect();
+                let select = values_select(&["keys", "command", "description"], &rows);
+                self.push_new("listing", "help".into(), select, SheetKind::Meta, &[], vec![])?;
+            }
+            "quit-sheet" => drop(self.sheets.pop()),
+            "quit-all" => self.quit = true,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
