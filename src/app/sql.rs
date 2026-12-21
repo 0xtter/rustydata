@@ -54,6 +54,12 @@ impl<B: Backend> App<B> {
                     history.push(stmt.clone());
                 }
             }
+            // Every sheet can be queried by its name, with its columns as shown (renamed, typed,
+            // computed, hidden ones too): SELECT ... FROM people. Temporary views on the
+            // connection the query runs on.
+            let views: Vec<String> = self.sheets.iter().filter_map(sheet_view_sql).collect();
+            let made = self.bg("preparing", move |c| Ok(views.into_iter().filter(|v| c.execute_batch(v).is_ok()).collect::<Vec<_>>()))?;
+            history.extend(made);
             // A query over a sheet's table (SELECT * FROM t3...) already has the selection column:
             // reset it rather than add a second one.
             let has_sel = self
@@ -67,7 +73,14 @@ impl<B: Backend> App<B> {
             } else {
                 format!("SELECT *, false AS {} FROM ({sql})", q(SEL))
             };
-            self.push_new("querying", "query".into(), select, SheetKind::Data { source: None }, &[], history)
+            let res = self.push_new("querying", "query".into(), select, SheetKind::Data { source: None }, &[], history);
+            // The views only serve this query: drop them so they never hide a table later.
+            let drops: Vec<String> = self.sheets.iter().filter(|s| sheet_view_sql(s).is_some()).map(|s| format!("DROP VIEW IF EXISTS temp.{};", q(&s.name))).collect();
+            let _ = self.bg("cleaning up", move |c| {
+                drops.iter().for_each(|d| drop(c.execute_batch(d)));
+                Ok(())
+            });
+            res
         } else {
             self.run_statement(&sql)?;
             self.msg("done");
@@ -169,4 +182,20 @@ impl<B: Backend> App<B> {
         }
         Ok(())
     }
+}
+
+/// `CREATE TEMP VIEW <sheet name>` showing the sheet's columns by their names, in its row
+/// order. None when two columns have the same name, or the name is one of a working table.
+fn sheet_view_sql(s: &Sheet) -> Option<String> {
+    // never the name of a table of the working database (t1, v2...): the view would hide it
+    let internal = s.name.len() > 1 && s.name.starts_with(['t', 'v']) && s.name[1..].bytes().all(|b| b.is_ascii_digit());
+    if internal || s.name.starts_with("__") {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    if !s.cols.iter().all(|c| seen.insert(c.name.to_lowercase())) || s.cols.is_empty() {
+        return None;
+    }
+    let cols: Vec<String> = s.cols.iter().map(|c| c.aliased()).collect();
+    Some(format!("CREATE OR REPLACE TEMP VIEW {} AS SELECT {} FROM {}{};", q(&s.name), cols.join(", "), s.table.q(), s.table.order()))
 }

@@ -195,6 +195,12 @@ impl<B: Backend> App<B> {
                 ops.push((x, 1, fit(&format!("{name}{}{suffix}", " ".repeat(pad)), cw as usize, g), st));
                 ops.push((x + cw, 1, if j + 1 == nkeys { g.key } else { " " }.into(), theme::dim()));
             }
+            // hidden columns are not drawn: a hint at the end of the header says how to get them back
+            let hidden = s.cols.iter().filter(|c| c.hidden).count();
+            let end = placed.last().map_or(1, |&(_, x, cw)| x + cw + 1);
+            if hidden > 0 && end + 2 < w {
+                ops.push((end + 1, 1, format!("+{hidden} hidden (gv, C)"), theme::dim()));
+            }
             let mut y = 0u64;
             let mut r = s.top;
             while y < body && r < s.nrows {
@@ -216,8 +222,16 @@ impl<B: Backend> App<B> {
                     for (&(j, x, cw), lines) in placed.iter().zip(&cells) {
                         let c = &s.cols[vis[j]];
                         let text = lines.get(k as usize).map(String::as_str).unwrap_or("");
-                        let null = s.cache.as_ref().and_then(|cc| cc.rows.get((r - cc.start) as usize)).is_some_and(|row| row.cells[j].is_none());
-                        let mut st = if null { theme::null() } else { theme::cell(c.kind(), c.key) };
+                        let row = s.cache.as_ref().and_then(|cc| cc.rows.get((r - cc.start) as usize));
+                        let null = row.is_some_and(|row| row.cells[j].is_none());
+                        let failed = row.is_some_and(|row| row.errs.contains(&j));
+                        let mut st = if failed {
+                            theme::error()
+                        } else if null {
+                            theme::null()
+                        } else {
+                            theme::cell(c.kind(), c.key)
+                        };
                         if sel {
                             st = st.patch(theme::selected());
                         }

@@ -184,11 +184,13 @@ pub struct Column {
     pub hidden: bool,
     pub key: bool,
     pub aggs: Vec<String>,
+    /// Display format: strftime for dates and times, printf for numbers. None: the default.
+    pub format: Option<String>,
 }
 
 impl Column {
     pub fn base(name: &str, ty: &str) -> Column {
-        Column { name: name.into(), src: Src::Base(name.into()), ty: ty.into(), cast: None, width: 0, hidden: false, key: false, aggs: vec![] }
+        Column { name: name.into(), src: Src::Base(name.into()), ty: ty.into(), cast: None, width: 0, hidden: false, key: false, aggs: vec![], format: None }
     }
 
     pub fn raw(&self) -> String {
@@ -205,7 +207,8 @@ impl Column {
             None => r,
             Some(Cast::Int) => format!("TRY_CAST({r} AS BIGINT)"),
             Some(Cast::Float) => format!("TRY_CAST({r} AS DOUBLE)"),
-            Some(Cast::Date) => format!("TRY_CAST({r} AS DATE)"),
+            // date and time: a date alone becomes midnight
+            Some(Cast::Date) => format!("TRY_CAST({r} AS TIMESTAMP)"),
             Some(Cast::Str) => format!("CAST({r} AS VARCHAR)"),
             // Strips currency symbols and thousands separators.
             Some(Cast::Currency) => format!("TRY_CAST(regexp_replace(CAST({r} AS VARCHAR), '[^0-9.eE+-]', '', 'g') AS DOUBLE)"),
@@ -226,10 +229,25 @@ impl Column {
     /// The value as text on screen: JSON strings without their quotes.
     pub fn display(&self) -> String {
         let e = self.expr();
+        if let Some(f) = self.effective_format() {
+            return match self.kind() {
+                Kind::Date => format!("strftime({e}, {})", lit(&f)),
+                _ => format!("printf({}, {e})", lit(&f)),
+            };
+        }
         if self.kind() == Kind::Json {
             format!("CASE WHEN json_type({e}) = 'VARCHAR' THEN json_extract_string({e}, '$') ELSE CAST({e} AS VARCHAR) END")
         } else {
             format!("CAST({e} AS VARCHAR)")
+        }
+    }
+
+    /// The format used on screen: the column's own, else full date and time for `@` columns.
+    pub fn effective_format(&self) -> Option<String> {
+        match (&self.format, self.kind()) {
+            (Some(f), Kind::Date | Kind::Int | Kind::Float | Kind::Currency) => Some(f.clone()),
+            (None, _) if self.cast == Some(Cast::Date) => Some(DATETIME.into()),
+            _ => None,
         }
     }
 
@@ -240,6 +258,9 @@ impl Column {
 }
 
 /// SQL for an aggregator applied to an expression.
+/// How `@` columns are shown unless a format is set.
+pub const DATETIME: &str = "%Y-%m-%d %H:%M:%S";
+
 pub fn agg_sql(agg: &str, e: &str) -> Option<String> {
     Some(match agg {
         "sum" | "min" | "max" | "count" | "median" | "mode" | "first" | "last" => format!("{agg}({e})"),
@@ -321,6 +342,8 @@ pub fn sync_cols(old: &[Column], schema: &[(String, String)]) -> Vec<Column> {
 pub struct Row {
     pub sel: bool,
     pub cells: Vec<Option<String>>,
+    /// Indexes of cells holding an error message instead of a value.
+    pub errs: Vec<usize>,
 }
 
 /// Rows `start..end` of the given columns, as display strings.
@@ -336,7 +359,7 @@ pub fn fetch(c: &Connection, t: &str, view: bool, cols: &[&Column], start: u64, 
     let mut s = c.prepare(&sql)?;
     let n = cols.len();
     s.query_map([a, b], |r| {
-        Ok(Row { sel: r.get(0)?, cells: (1..=n).map(|i| r.get(i)).collect::<duckdb::Result<_>>()? })
+        Ok(Row { sel: r.get(0)?, cells: (1..=n).map(|i| r.get(i)).collect::<duckdb::Result<_>>()?, errs: vec![] })
     })?
     .collect()
 }
@@ -373,4 +396,37 @@ pub fn dedupe(names: &mut [String]) {
             *n = format!("{base}_{i}");
         }
     }
+}
+
+/// Like `fetch`, but a column whose expression fails (a computed column calling a function that
+/// errors on some values) does not hide the others: its failing cells hold the error message,
+/// listed in `Row::errs`.
+pub fn fetch_tolerant(c: &Connection, t: &str, view: bool, cols: &[&Column], start: u64, end: u64) -> duckdb::Result<Vec<Row>> {
+    match fetch(c, t, view, cols, start, end) {
+        Ok(rows) => return Ok(rows),
+        Err(e) if cols.is_empty() => return Err(e),
+        Err(_) => {}
+    }
+    // The rows themselves (and their selection) must be readable; the columns are tried one by one.
+    let mut rows = fetch(c, t, view, &[], start, end)?;
+    for (j, col) in cols.iter().enumerate() {
+        match fetch(c, t, view, &[col], start, end) {
+            Ok(one) => rows.iter_mut().zip(one).for_each(|(r, mut o)| r.cells.push(o.cells.pop().flatten())),
+            Err(_) => {
+                // cell by cell: the failing ones get their error
+                for (k, r) in rows.iter_mut().enumerate() {
+                    let at = start + k as u64;
+                    match fetch(c, t, view, &[col], at, at + 1) {
+                        Ok(mut one) => r.cells.push(one.pop().and_then(|mut o| o.cells.pop().flatten())),
+                        Err(e) => {
+                            let msg = e.to_string();
+                            r.cells.push(Some(msg.lines().next().unwrap_or("error").to_string()));
+                            r.errs.push(j);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(rows)
 }

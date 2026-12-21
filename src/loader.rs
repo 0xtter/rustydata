@@ -167,7 +167,14 @@ pub fn extension(path: &str) -> String {
 }
 
 pub fn open(conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relation>, String> {
-    let path = if path == "-" { "/dev/stdin" } else { path };
+    let from_stdin = path == "-";
+    let stdin_copy;
+    let path = if path == "-" {
+        stdin_copy = stdin_to_file()?;
+        stdin_copy.as_str()
+    } else {
+        path
+    };
     let loaders = registry();
     let loader = match &opts.filetype {
         Some(ft) => loaders.iter().find(|l| l.name() == ft).ok_or_else(|| {
@@ -180,7 +187,11 @@ pub fn open(conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relatio
             loaders.iter().find(|l| l.extensions().contains(&ext.as_str())).unwrap_or(&loaders[0])
         }
     };
-    loader.open(conn, path, opts)
+    let mut rels = loader.open(conn, path, opts)?;
+    if from_stdin {
+        rels.iter_mut().for_each(|r| r.title = "stdin".into());
+    }
+    Ok(rels)
 }
 
 fn title_of(path: &str) -> String {
@@ -191,6 +202,16 @@ fn title_of(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sniff_piped_data() {
+        assert_eq!(sniff(b"  {\"a\": 1}\n"), "json");
+        assert_eq!(sniff(b"[1, 2]"), "json");
+        assert_eq!(sniff(b"\xEF\xBB\xBF{}"), "json");
+        assert_eq!(sniff(b"PAR1...."), "parquet");
+        assert_eq!(sniff(b"a,b\n1,2\n"), "csv");
+        assert_eq!(sniff(b""), "csv");
+    }
 
     #[test]
     fn extension_strips_compression() {
@@ -209,5 +230,30 @@ mod tests {
         let r = open(&c, "x.tsv", &Options::default()).unwrap();
         assert_eq!(r[0].sql, "read_csv('x.tsv', delim = '\t')");
         assert!(open(&c, "x", &Options { filetype: Some("nope".into()), ..Default::default() }).is_err());
+    }
+}
+
+/// Piped input, saved to a temporary file so it can be sniffed and read like a file (and
+/// reloaded). Its extension comes from its content: `{` or `[` is JSON, `PAR1` Parquet, else CSV.
+/// Deleted when rustydata exits (the name holds the process id).
+fn stdin_to_file() -> Result<String, String> {
+    use std::io::Read;
+    let mut data = vec![];
+    std::io::stdin().read_to_end(&mut data).map_err(|e| format!("stdin: {e}"))?;
+    let ext = sniff(&data);
+    let path = std::env::temp_dir().join(format!("rustydata-{}-stdin.{ext}", std::process::id()));
+    std::fs::write(&path, &data).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// File extension matching the start of some data.
+pub fn sniff(data: &[u8]) -> &'static str {
+    if data.starts_with(b"PAR1") {
+        return "parquet";
+    }
+    let text = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data); // UTF-8 byte order mark
+    match text.iter().find(|b| !b.is_ascii_whitespace()) {
+        Some(b'{') | Some(b'[') => "json",
+        _ => "csv",
     }
 }

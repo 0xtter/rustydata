@@ -12,6 +12,7 @@ const USAGE: &str = "usage: rustydata [options] [file ...]
 
 Opens csv, tsv, json/jsonl, parquet, xlsx, duckdb and sqlite files (also .gz/.zst,
 globs like 'logs/*.csv' and URLs DuckDB can read). Reads stdin when piped.
+With no file, lists the current directory (Enter opens a file or folder).
 
 options:
   -f, --filetype TYPE   loader to use: csv tsv json parquet xlsx duckdb sqlite
@@ -59,10 +60,8 @@ fn main() {
         }
     }
     if files.is_empty() {
-        if std::io::stdin().is_terminal() {
-            fail("no file given");
-        }
-        files.push("-".into());
+        // like VisiData: no file, the current directory; piped input, stdin
+        files.push(if std::io::stdin().is_terminal() { ".".into() } else { "-".into() });
     }
 
     let tmp = std::env::temp_dir().join(format!("rustydata-{}.duckdb", std::process::id()));
@@ -115,6 +114,9 @@ fn main() {
     let opened = !app.sheets.is_empty();
     app.run();
     ratatui::restore();
+    for ext in ["csv", "json", "parquet"] {
+        let _ = std::fs::remove_file(std::env::temp_dir().join(format!("rustydata-{}-stdin.{ext}", std::process::id())));
+    }
     if !opened {
         drop(app);
         fail(&errors.join("\n"));

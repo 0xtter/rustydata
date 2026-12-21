@@ -48,7 +48,23 @@ impl<B: Backend> App<B> {
     }
 
     pub fn open(&mut self, path: &str) -> Res<()> {
-        let rels = loader::open(&self.db.conn, path, &self.opts)?;
+        self.open_with(path, None)
+    }
+
+    /// Opens a file (or a directory, as a list of its files). `reader_opts`: extra DuckDB reader
+    /// arguments for this file only, after the --reader-opts ones (e.g. `sample_size=-1`).
+    pub fn open_with(&mut self, path: &str, reader_opts: Option<String>) -> Res<()> {
+        if path != "-" && std::path::Path::new(path).is_dir() {
+            return self.open_dir(path);
+        }
+        let mut opts = self.opts.clone();
+        if let Some(o) = reader_opts.map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) {
+            opts.reader_opts = Some(match &opts.reader_opts {
+                Some(global) => format!("{global}, {o}"),
+                None => o,
+            });
+        }
+        let rels = loader::open(&self.db.conn, path, &opts)?;
         for r in rels {
             self.open_rel(r.title, r.sql, r.kind, r.setup.clone(), r.lazy)?;
         }
@@ -68,5 +84,76 @@ impl<B: Backend> App<B> {
         } else {
             self.push_new(&what, title, select, kind, &[], setup)
         }
+    }
+}
+
+impl<B: Backend> App<B> {
+    /// A directory as a sheet (VisiData's directory sheet): `..`, then folders, then files, with
+    /// their size and modification time (UTC). Enter opens the entry under the cursor.
+    pub fn open_dir(&mut self, path: &str) -> Res<()> {
+        let dir = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+        let mut entries: Vec<(String, &str, Option<u64>, Option<i64>)> = std::fs::read_dir(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .filter_map(Result::ok)
+            .map(|e| {
+                let md = e.metadata().ok();
+                let is_dir = e.path().is_dir();
+                let micros = md
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_micros() as i64);
+                let name = e.file_name().to_string_lossy().into_owned();
+                if is_dir {
+                    (format!("{name}/"), "dir", None, micros)
+                } else {
+                    (name, "file", md.map(|m| m.len()), micros)
+                }
+            })
+            .collect();
+        entries.sort_by_key(|e| (e.1 != "dir", e.0.to_lowercase()));
+        if dir.parent().is_some() {
+            entries.insert(0, ("../".into(), "dir", None, None));
+        }
+        let sel = q(SEL);
+        let select = if entries.is_empty() {
+            format!("SELECT NULL::VARCHAR AS name, NULL::VARCHAR AS type, NULL::BIGINT AS size, NULL::TIMESTAMP AS modified, false AS {sel} WHERE false")
+        } else {
+            let rows: Vec<String> = entries
+                .iter()
+                .map(|(n, t, size, m)| {
+                    let size = size.map_or("NULL".into(), |s| s.to_string());
+                    let m = m.map_or("NULL".into(), |m| format!("make_timestamp({m})"));
+                    format!("({}, {}, CAST({size} AS BIGINT), CAST({m} AS TIMESTAMP))", lit(n), lit(t))
+                })
+                .collect();
+            format!("SELECT *, false AS {sel} FROM (VALUES {}) v(name, type, size, modified)", rows.join(", "))
+        };
+        let name = dir.display().to_string();
+        self.push_new("listing", name, select, SheetKind::Directory { path: dir }, &[], vec![])?;
+        let s = self.shm();
+        s.cols[0].key = true;
+        Ok(())
+    }
+
+    /// Enter on a directory sheet: a folder opens as another directory sheet, a file with its
+    /// loader. `with_options` asks for extra reader options first (zEnter).
+    pub(super) fn dive_dir(&mut self, dir: &std::path::Path, selected: bool, with_options: bool) -> Res<()> {
+        let s = self.sh();
+        let which = if selected { q(SEL) } else { format!("rowid = {}", s.cur_row) };
+        let sql = format!("SELECT name FROM {} WHERE {which} ORDER BY rowid", s.table.q());
+        let names: Vec<String> = {
+            let mut st = self.db.conn.prepare(&sql).map_err(err)?;
+            st.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
+        };
+        if names.is_empty() {
+            return Err("no entry selected".into());
+        }
+        let opts = if with_options { Some(self.ask("reader options (e.g. sample_size=-1, all_varchar=true): ", "")?) } else { None };
+        for n in names {
+            let target = if n == "../" { dir.parent().unwrap_or(dir).to_path_buf() } else { dir.join(n.trim_end_matches('/')) };
+            self.open_with(&target.to_string_lossy(), opts.clone())?;
+        }
+        Ok(())
     }
 }

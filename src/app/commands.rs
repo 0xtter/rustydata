@@ -41,6 +41,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("@", "type-date", "set type date"),
     ("~", "type-string", "set type string"),
     ("z~", "type-reset", "restore the type DuckDB detected"),
+    ("zf", "set-format", "set how this column is shown: strftime for dates (%Y-%m-%d %H:%M:%S), printf for numbers (%.2f)"),
     ("(", "expand-col", "expand a JSON, struct or list column into columns"),
     ("+", "add-aggregator", "add or remove an aggregator on this column (used by F and W)"),
     ("z+", "show-aggregate", "show an aggregate of this column"),
@@ -97,7 +98,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("W", "pivot", "pivot: key columns as rows, this column's values as columns"),
     ("M", "melt", "melt non-key columns into Variable/Value rows"),
     ("&", "join", "on the sheets sheet: join the selected sheets on their key columns"),
-    ("o", "open-file", "open a file"),
+    ("o", "open-file", "open a file or a directory"),
+    ("zo", "open-file-opts", "open a file with extra DuckDB reader options (e.g. sample_size=-1)"),
     ("^S", "save", "save this sheet (csv tsv json jsonl parquet xlsx duckdb)"),
     ("^R", "reload", "reload this sheet from its file"),
     ("U", "undo", "undo the last change to rows or columns"),
@@ -119,9 +121,9 @@ pub fn command_for(keys: &str) -> Option<&'static str> {
 pub(super) const VIEW_OK: &[&str] = &[
     "go-down", "go-up", "go-left", "go-right", "page-down", "page-up", "go-top", "go-bottom", "go-leftmost", "go-rightmost", "go-row",
     "go-col-number", "go-col-regex", "key-col", "hide-col", "unhide-cols", "width-full", "width-full-all", "width-set", "rename-col",
-    "add-col-expr", "move-col-left", "move-col-right", "type-int", "type-float", "type-currency", "type-date", "type-string", "type-reset",
+    "add-col-expr", "move-col-left", "move-col-right", "type-int", "type-float", "type-currency", "type-date", "type-string", "type-reset", "set-format",
     "expand-col", "add-aggregator", "show-aggregate", "open-selected", "open-selected-copy", "open-copy", "dive", "dive-copy", "dive-selected", "freq-col",
-    "freq-keys", "describe", "columns-sheet", "sheets-sheet", "pivot", "open-file", "save", "undo", "info", "toggle-multiline", "sql",
+    "freq-keys", "describe", "columns-sheet", "sheets-sheet", "pivot", "open-file", "open-file-opts", "save", "undo", "info", "toggle-multiline", "sql",
     "load-extension", "show-sql", "help", "quit-sheet", "quit-all", "yank-cell", "syscopy-row", "syscopy-cell", "syscopy-selected", "syscopy-column",
 ];
 

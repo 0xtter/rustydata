@@ -33,6 +33,7 @@ pub use sheet::{Sheet, SheetKind, Undo};
 pub use theme::{Glyphs, ASCII, UNICODE};
 use commands::VIEW_OK;
 use draw::clean;
+pub use edit::resolve_names;
 // only the tests use these from outside their module
 #[cfg(test)]
 pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}, sql::split_sql};

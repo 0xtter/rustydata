@@ -78,6 +78,10 @@ impl<B: Backend> App<B> {
             return Err("no rows".into());
         }
         match &s.kind {
+            SheetKind::Directory { path } => {
+                let path = path.clone();
+                self.dive_dir(&path, selected, copy)
+            }
             SheetKind::Freq { src, src_cols, keys, names } => {
                 let fsel: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{} AS __f{i}", q(n))).collect();
                 let cond: Vec<String> = keys.iter().enumerate().map(|(i, e)| format!("{e} IS NOT DISTINCT FROM f.__f{i}")).collect();
@@ -160,8 +164,12 @@ impl<B: Backend> App<B> {
                 self.sheets.pop();
                 let s = self.sheets.remove(p);
                 self.sheets.push(s);
+                // a hidden column is shown again (undoable), with the cursor on it
+                if self.sh().cols.get(i).is_some_and(|c| c.hidden) {
+                    self.change_cols(|s| s.cols[i].hidden = false);
+                }
                 let s = self.shm();
-                let pos = s.vis().iter().position(|&j| j == i).ok_or("that column is hidden")?;
+                let pos = s.vis().iter().position(|&j| j == i).ok_or("that column is gone")?;
                 s.cur_col = pos;
                 Ok(())
             }
@@ -374,5 +382,66 @@ impl<B: Backend> App<B> {
                 self.run_sql(&sql)
             }
         }
+    }
+}
+
+impl<B: Backend> App<B> {
+    /// `e` on the columns sheet: name, width, hidden and key are set on the sheet's column.
+    pub(super) fn edit_column_attr(&mut self) -> Res<()> {
+        let SheetKind::Columns { parent } = self.sh().kind else { return Err("not a columns sheet".into()) };
+        let (_, field) = self.editable_col()?;
+        if !["name", "width", "hidden", "key"].contains(&field.as_str()) {
+            return Err(format!("{field} can't be changed here: edit name, width, hidden or key"));
+        }
+        let idx: usize = self.base_value("#")?.unwrap_or_default().parse().map_err(err)?;
+        let old = self.base_value(&field)?.unwrap_or_default();
+        let v = self.ask(&format!("{field}: "), &old)?.trim().to_string();
+        let p = self.sheets.iter().position(|s| s.id == parent).ok_or("its sheet is closed")?;
+        let flag = |v: &str| match v.to_lowercase().as_str() {
+            "true" | "1" | "yes" | "y" => Ok(true),
+            "false" | "0" | "no" | "n" => Ok(false),
+            _ => Err(format!("{field} is true or false, not {v}")),
+        };
+        let s = &self.sheets[p];
+        let c = s.cols.get(idx).ok_or("that column is gone")?;
+        let mut new = c.clone();
+        match field.as_str() {
+            "name" if v.is_empty() => return Err("empty name".into()),
+            "name" if s.cols.iter().enumerate().any(|(j, o)| j != idx && o.name.eq_ignore_ascii_case(&v)) => {
+                return Err(format!("a column is already named {v}"));
+            }
+            "name" => new.name = v.clone(),
+            "width" => new.width = v.parse::<u16>().map_err(|_| format!("not a width: {v}"))?.clamp(1, 1000),
+            "hidden" => new.hidden = flag(&v)?,
+            _ => new.key = flag(&v)?,
+        }
+        let shown = match field.as_str() {
+            "name" => new.name.clone(),
+            "width" => new.width.to_string(),
+            "hidden" => new.hidden.to_string(),
+            _ => new.key.to_string(),
+        };
+        // undoable on the sheet itself
+        let s = &mut self.sheets[p];
+        s.undo.push(Undo::Snap { table: s.table.clone(), cols: s.cols.clone(), nrows: s.nrows, sort: s.sort.clone(), history: s.history.clone() });
+        if s.undo.len() > UNDO_LIMIT {
+            s.undo.remove(0);
+        }
+        s.cols[idx] = new;
+        s.order_keys();
+        s.clamp();
+        if field != "key" {
+            // the columns sheet shows the new value
+            return self.set_current_cell(Some(shown));
+        }
+        // Keys move to the front, so the column numbers of this list changed: rebuild it.
+        let row = self.sh().cur_row;
+        self.sheets.pop();
+        let p = self.sheets.iter().position(|s| s.id == parent).ok_or("its sheet is closed")?;
+        let s = self.sheets.remove(p);
+        self.sheets.push(s);
+        self.exec_on("columns-sheet")?;
+        self.shm().cur_row = row;
+        Ok(())
     }
 }

@@ -18,15 +18,30 @@ pub(super) fn value_sql(v: &str, ty: &str) -> String {
 
 impl<B: Backend> App<B> {
     /// Adds a column computed by `e`, after the cursor column.
-    pub(super) fn add_col_expr(&mut self, e: String) -> Res<()> {
+    pub(super) fn add_col_expr(&mut self, typed: String) -> Res<()> {
         let t = self.t();
+        // Columns can be named as they are shown (renamed, typed or computed ones too).
+        let e = resolve_names(&self.sh().cols, &typed);
         let ty: String = self
             .db
             .conn
             .query_row(&format!("SELECT column_type FROM (DESCRIBE SELECT ({e}) FROM {t})"), [], |r| r.get(0))
             .map_err(err)?;
+        // A column has one value per row: an expression giving several (unnest...) or one for
+        // the whole table (an aggregate) is checked on a sample.
+        let sample = self.sh().nrows.min(200) as i64;
+        if sample > 0 {
+            let sql = format!("SELECT count(*) FROM (SELECT ({e}) FROM (SELECT * FROM {t} LIMIT {sample}))");
+            let got: i64 = self.db.conn.query_row(&sql, [], |r| r.get(0)).map_err(err)?;
+            if got > sample {
+                return self.unnest_into_sheet(&typed, &e);
+            }
+            if got < sample {
+                return Err("this expression gives one value for all the rows (an aggregate): use z+, or X for a query".into());
+            }
+        }
         let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
-        let mut name = e.clone();
+        let mut name = typed.clone();
         while self.sh().cols.iter().any(|c| c.name.eq_ignore_ascii_case(&name)) {
             name.push('_');
         }
@@ -36,6 +51,22 @@ impl<B: Backend> App<B> {
             s.cols.insert(at, col);
             s.cur_col = s.vis().iter().position(|&j| j == at).unwrap_or(s.cur_col);
         });
+        Ok(())
+    }
+
+    /// An expression giving several rows per row (unnest of a list, regexp_extract_all...):
+    /// a new sheet with one row per value, next to the row's other columns.
+    fn unnest_into_sheet(&mut self, typed: &str, e: &str) -> Res<()> {
+        let s = self.sh();
+        let mut name = typed.to_string();
+        while s.cols.iter().any(|c| c.name.eq_ignore_ascii_case(&name)) {
+            name.push('_');
+        }
+        // In scan order: unnest keeps the order of the rows and of each row's values.
+        let select = format!("SELECT * REPLACE (false AS {}), ({e}) AS {} FROM {}", q(SEL), q(&name), s.table.q());
+        let (sheet, cols, history) = (format!("{}_unnested", s.name), s.cols.clone(), s.history.clone());
+        self.push_new("unnesting", sheet, select, SheetKind::Data { source: None }, &cols, history)?;
+        self.msg("one row per value of the expression: opened as a new sheet");
         Ok(())
     }
 
@@ -270,4 +301,79 @@ impl<B: Backend> App<B> {
         let history = s.history.clone();
         self.push_new("opening", name, select, SheetKind::Data { source: None }, &[], history)
     }
+}
+
+/// Rewrites SQL typed by the user so it can name columns as they are shown: the name of a
+/// renamed, typed or computed column (quoted, or as a bare word that is not a function call or
+/// a qualified name) becomes that column's expression. Strings are left alone; names of plain
+/// table columns already work as they are.
+pub fn resolve_names(cols: &[Column], sql: &str) -> String {
+    let lookup = |name: &str| -> Option<String> {
+        let c = cols.iter().find(|c| c.name.eq_ignore_ascii_case(name))?;
+        let e = c.expr();
+        (e != q(&c.name)).then(|| format!("({e})"))
+    };
+    let chars: Vec<char> = sql.chars().collect();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    // previous and next significant characters, to tell `f(`, `s.col` and `col.f` apart
+    let prev_sig = |out: &str| out.trim_end().chars().last();
+    let next_sig = |j: usize| chars[j..].iter().find(|c| !c.is_whitespace()).copied();
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            // string literal, '' is an escaped quote
+            let start = i;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\'' {
+                    if chars.get(i + 1) == Some(&'\'') {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            i = (i + 1).min(chars.len());
+            out.extend(&chars[start..i]);
+        } else if c == '"' {
+            let start = i;
+            let mut name = String::new();
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '"' {
+                    if chars.get(i + 1) == Some(&'"') {
+                        name.push('"');
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                name.push(chars[i]);
+                i += 1;
+            }
+            i = (i + 1).min(chars.len());
+            let qualified = prev_sig(&out) == Some('.') || next_sig(i) == Some('.');
+            match lookup(&name).filter(|_| !qualified) {
+                Some(e) => out.push_str(&e),
+                None => out.extend(&chars[start..i]),
+            }
+        } else if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_' || chars[i] == '$') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            let call_or_qualified = matches!(next_sig(i), Some('(') | Some('.')) || prev_sig(&out) == Some('.');
+            match lookup(&word).filter(|_| !call_or_qualified) {
+                Some(e) => out.push_str(&e),
+                None => out.push_str(&word),
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
 }

@@ -11,6 +11,8 @@ pub enum SheetKind {
     Extensions,
     /// DuckDB functions; Enter uses one on the `parent` sheet.
     Functions { parent: u64 },
+    /// A directory listing; Enter opens a file or a folder.
+    Directory { path: std::path::PathBuf },
     Columns { parent: u64 },
     Sheets,
     Meta,
@@ -21,10 +23,10 @@ pub enum Undo {
     Cell { row: u64, base: String, ty: String, old: Option<String> },
 }
 
-pub(super) struct Cache {
-    pub(super) start: u64,
-    pub(super) sig: Vec<String>,
-    pub(super) rows: Vec<Row>,
+pub(crate) struct Cache {
+    pub(crate) start: u64,
+    pub(crate) sig: Vec<String>,
+    pub(crate) rows: Vec<Row>,
 }
 
 pub struct Sheet {
@@ -46,7 +48,7 @@ pub struct Sheet {
     pub history: Vec<String>,
     /// Rows grow to show whole cell contents (VisiData `v`).
     pub multiline: bool,
-    pub(super) cache: Option<Cache>,
+    pub(crate) cache: Option<Cache>,
 }
 
 impl Sheet {
@@ -89,7 +91,7 @@ impl Sheet {
         let start = self.top.saturating_sub(body);
         let end = (self.top + 2 * body).min(self.nrows);
         let cols: Vec<&Column> = vis.iter().map(|&i| &self.cols[i]).collect();
-        let rows = fetch(conn, &self.table.name, self.table.view, &cols, start, end)?;
+        let rows = fetch_tolerant(conn, &self.table.name, self.table.view, &cols, start, end)?;
         self.cache = Some(Cache { start, sig, rows });
         Ok(())
     }

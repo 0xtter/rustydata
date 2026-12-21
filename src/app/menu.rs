@@ -13,7 +13,7 @@ use Entry::{Cmd, Sub};
 
 /// Menu bar: (label, Alt+ hotkey, entries). Every command of COMMANDS appears exactly once.
 pub const MENU: &[(&str, char, &[Entry])] = &[
-    ("File", 'f', &[Cmd("open-file"), Cmd("save"), Cmd("reload"), Cmd("quit-sheet"), Cmd("quit-all")]),
+    ("File", 'f', &[Cmd("open-file"), Cmd("open-file-opts"), Cmd("save"), Cmd("reload"), Cmd("quit-sheet"), Cmd("quit-all")]),
     (
         "Move",
         'm',
@@ -31,8 +31,8 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
             Sub("Show and hide", &[Cmd("key-col"), Cmd("hide-col"), Cmd("unhide-cols")]),
             Sub("Edit", &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")]),
             Sub(
-                "Type",
-                &[Cmd("type-int"), Cmd("type-float"), Cmd("type-currency"), Cmd("type-date"), Cmd("type-string"), Cmd("type-reset")],
+                "Type and format",
+                &[Cmd("type-int"), Cmd("type-float"), Cmd("type-currency"), Cmd("type-date"), Cmd("type-string"), Cmd("type-reset"), Cmd("set-format")],
             ),
             Sub("Width", &[Cmd("width-full"), Cmd("width-full-all"), Cmd("width-set")]),
             Sub("Aggregate", &[Cmd("add-aggregator"), Cmd("show-aggregate")]),

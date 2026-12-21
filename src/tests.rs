@@ -757,13 +757,14 @@ fn backspace_menu_does_not_inherit_row_colors() {
     use ratatui::style::Color;
     let mut t = T::with_csv("menucolor");
     // cursor on row 0 (screen row 2) has the gray band; the menu box covers it
-    t.keys(&["Bksp"]);
-    assert_eq!(t.app.menu, Some(vec![0, 0]));
+    t.keys(&["Bksp", "Down"]);
+    assert_eq!(t.app.menu, Some(vec![0, 1]));
     let buf = t.app.term.backend().buffer().clone();
-    let row: String = (0..buf.area.width).map(|x| buf[(x, 3)].symbol()).collect();
-    assert!(row.contains("save this sheet"), "{row}");
-    let x = row.find("save").unwrap() as u16 + 1;
-    let cell = &buf[(x, 3)];
+    // the first menu entry (not the selected one) is drawn on screen row 2, the cursor row
+    let row: String = (0..buf.area.width).map(|x| buf[(x, 2)].symbol()).collect();
+    assert!(row.contains("open a file or a directory"), "{row}");
+    let x = row[..row.find("open a file").unwrap()].chars().count() as u16 + 1;
+    let cell = &buf[(x, 2)];
     assert_eq!(cell.bg, Color::Reset, "menu text must not keep the cursor band");
     assert_eq!(cell.fg, Color::Reset);
     t.keys(&["Bksp"]);
@@ -1211,4 +1212,191 @@ fn ext_menu_and_functions_sheet() {
     t.keys(&["Right", "Enter"]);
     assert_eq!(t.sheet().name, "core_functions_functions");
     assert!(t.strs("extension").iter().all(|e| e == "core_functions"));
+}
+
+#[test]
+fn columns_sheet_unhides_and_edits() {
+    let mut t = T::with_csv("colsheet");
+    t.goto("city");
+    t.keys(&["-"]);
+    t.keys(&[]);
+    assert!(t.screen().contains("+1 hidden (gv, C)"), "{}", t.screen());
+    // hidden columns are listed last; e on "hidden" shows the column again
+    t.keys(&["C"]);
+    assert_eq!(t.strs("name"), v(&["name", "amount", "price", "city"]));
+    t.keys(&["gj"]);
+    t.goto("hidden");
+    t.keys(&["e", "^u", "false", "Enter"]);
+    assert_eq!(t.strs("hidden")[3], "false");
+    assert!(!t.app.sheets[0].cols.iter().find(|c| c.name == "city").unwrap().hidden);
+    // name and width are set on the sheet too; bad values are refused
+    t.keys(&["gk"]);
+    t.goto("name");
+    t.keys(&["e", "^u", "who", "Enter"]);
+    assert_eq!(t.app.sheets[0].cols[0].name, "who");
+    t.goto("width");
+    t.keys(&["e", "^u", "abc", "Enter"]);
+    assert!(t.app.status.contains("not a width"), "{}", t.app.status);
+    t.goto("type");
+    t.keys(&["e"]);
+    assert!(t.app.status.contains("can't be changed here"), "{}", t.app.status);
+    // key: the column moves to the front and the list is rebuilt with the new order
+    t.keys(&["j"]);
+    t.goto("key");
+    t.keys(&["e", "^u", "true", "Enter"]);
+    assert_eq!(t.app.sheets[0].cols[0].name, "amount");
+    assert_eq!(t.strs("name")[0], "amount");
+    assert!(matches!(t.sheet().kind, crate::app::SheetKind::Columns { .. }));
+    // Enter on a hidden column shows it again and goes to it
+    t.keys(&["q"]);
+    t.goto("price");
+    t.keys(&["-", "C", "gj", "Enter"]);
+    assert_eq!(t.sheet().name, "people");
+    assert_eq!(t.names()[t.sheet().cur_col], "price");
+    t.keys(&["U"]);
+    assert!(t.sheet().cols.iter().find(|c| c.name == "price").unwrap().hidden, "undo hides it again");
+}
+
+#[test]
+fn failing_cells_show_their_error() {
+    let mut t = T::with_csv("cellerr");
+    t.goto("amount");
+    t.keys(&["=", "CASE WHEN amount > 5 THEN error('boom') ELSE amount END", "Enter"]);
+    t.keys(&[]);
+    let s = t.sheet();
+    let cache = s.cache.as_ref().unwrap();
+    let j = s.vis().iter().position(|&i| s.cols[i].name.starts_with("CASE")).unwrap();
+    // rows: alice 10, bob 3, carol 7, dave 7, eve 1
+    let errs: Vec<bool> = cache.rows.iter().map(|r| r.errs.contains(&j)).collect();
+    assert_eq!(errs, vec![true, false, true, true, false]);
+    assert!(cache.rows[0].cells[j].as_deref().unwrap().contains("boom"));
+    assert_eq!(cache.rows[1].cells[j].as_deref(), Some("3"));
+    // the other columns are shown as usual
+    assert_eq!(cache.rows[0].cells[0].as_deref(), Some("alice"));
+    assert!(t.screen().contains("alice") && t.screen().contains("boom"), "{}", t.screen());
+}
+
+#[test]
+fn unnest_expression_opens_a_sheet() {
+    let mut t = T::with_csv("unnest");
+    t.keys(&["=", "unnest(regexp_extract_all(name, '[aeiou]'))", "Enter"]);
+    assert_eq!(t.sheet().name, "people_unnested");
+    // alice: a i e, bob: o, carol: a o, dave: a e, eve: e e
+    assert_eq!(t.sheet().nrows, 10);
+    assert_eq!(t.strs("name")[..3], v(&["alice", "alice", "alice"]));
+    assert_eq!(t.strs("unnest(regexp_extract_all(name, '[aeiou]'))")[..3], v(&["a", "i", "e"]));
+    t.keys(&["q"]);
+    assert_eq!(t.names().len(), 4, "the sheet itself is unchanged");
+    t.keys(&["=", "sum(amount)", "Enter"]);
+    assert!(t.app.status.contains("aggregate"), "{}", t.app.status);
+}
+
+#[test]
+fn sql_uses_column_names_as_shown() {
+    use crate::app::resolve_names;
+    let mut t = T::with_csv("names");
+    t.goto("amount");
+    t.keys(&["^", "^u", "qty", "Enter"]);
+    // a renamed column by its new name
+    t.keys(&["=", "qty * 2", "Enter"]);
+    assert_eq!(t.strs("qty * 2")[0], "20");
+    // a computed column by its name (quoted, it has spaces)
+    t.keys(&["=", "\"qty * 2\" + 1", "Enter"]);
+    assert_eq!(t.strs("\"qty * 2\" + 1")[0], "21");
+    // a typed column: its typed value
+    t.goto("price");
+    t.keys(&["$", "z|", "price > 10", "Enter"]);
+    assert_eq!(t.sheet().nsel, 2);
+    // strings, function calls and qualified names are left alone
+    let cols = &t.sheet().cols;
+    assert_eq!(resolve_names(cols, "'qty' || qty"), "'qty' || (\"amount\")");
+    assert_eq!(resolve_names(cols, "qty(1) + s.qty + qty.x"), "qty(1) + s.qty + qty.x");
+    assert_eq!(resolve_names(cols, "name || 'it''s qty'"), "name || 'it''s qty'");
+    // X: sheets by name, with their columns as shown
+    t.keys(&["X", "SELECT name, qty FROM people WHERE qty > 5", "Enter"]);
+    assert_eq!(t.sheet().name, "query");
+    assert_eq!(t.names(), v(&["name", "qty"]));
+    assert_eq!(t.strs("name"), v(&["alice", "carol", "dave"]));
+    // the views are dropped after the query: later work on the tables is unaffected
+    t.keys(&["q", "[", "q"]);
+    assert_eq!(t.app.status, "");
+}
+
+#[test]
+fn datetime_type_and_formats() {
+    let mut t = T::new("dates");
+    let p = t.file("d.csv", "when,x\n\"2024-01-02\",1.5\n\"2024-03-04 05:06:07.891\",2.25\nnot a date,3\n");
+    t.app.open(&p).unwrap();
+    t.goto("when");
+    t.keys(&["@"]);
+    assert_eq!(t.strs("when"), v(&["2024-01-02 00:00:00", "2024-03-04 05:06:07", "NULL"]));
+    // sorting uses the time, not the text
+    t.keys(&["]"]);
+    assert_eq!(t.strs("when")[0], "2024-03-04 05:06:07");
+    t.keys(&["zf", "^u", "%d/%m/%Y", "Enter"]);
+    assert_eq!(t.strs("when")[..2], v(&["04/03/2024", "02/01/2024"]));
+    // numbers: printf
+    t.goto("x");
+    t.keys(&["zf", "^u", "%.3f", "Enter"]);
+    assert!(t.app.status.is_empty(), "{}", t.app.status);
+    assert_eq!(t.strs("x"), v(&["2.250", "1.500", "3.000"]));
+    // empty format: back to the default
+    t.keys(&["zf", "^u", "Enter"]);
+    assert_eq!(t.strs("x")[0], "2.25");
+    // a format that does not apply is refused before it is kept
+    t.keys(&["zf", "^u", "%s %s", "Enter"]);
+    assert!(!t.app.status.is_empty());
+    assert_eq!(t.strs("x")[0], "2.25");
+    // saving keeps the real values
+    let out = format!("{}/out.csv", t.dir.display());
+    t.goto("when");
+    t.keys(&["^s", "^u", &out, "Enter"]);
+    assert!(std::fs::read_to_string(&out).unwrap().contains("2024-03-04 05:06:07.891"));
+}
+
+#[test]
+fn reader_options_per_file() {
+    let mut t = T::new("readeropts");
+    let p = t.file("a.csv", "x;y\n1;2\n");
+    // all_varchar for this file only
+    t.app.open_with(&p, Some("delim = ';', all_varchar = true".into())).unwrap();
+    assert_eq!(t.sheet().cols[0].ty, "VARCHAR");
+    assert_eq!(t.app.opts.reader_opts, None, "the global options are unchanged");
+    t.app.open(&p).unwrap();
+    assert_eq!(t.sheet().cols[0].ty, "BIGINT", "without the option, DuckDB types the column");
+    // zo asks for the options; a wrong one is reported
+    t.keys(&["zo", &p, "Enter", "nosuch_option = 1", "Enter"]);
+    assert!(t.app.status.to_lowercase().contains("nosuch_option"), "{}", t.app.status);
+    // a JSON whose later rows add a key: sample_size=-1 reads them all to find it
+    let mut json = String::new();
+    for i in 0..30000 {
+        json.push_str(&format!("{{\"id\": {i}}}\n"));
+    }
+    json.push_str("{\"id\": 1, \"late\": \"x\"}\n");
+    let j = t.file("big.jsonl", &json);
+    t.app.open_with(&j, Some("sample_size = -1".into())).unwrap();
+    assert!(t.names().contains(&"late".to_string()), "{:?}", t.names());
+}
+
+#[test]
+fn directory_sheet() {
+    let mut t = T::new("dirsheet");
+    std::fs::create_dir_all(t.dir.join("sub")).unwrap();
+    t.file("b.csv", "n\n1\n2\n");
+    t.file("A.json", "[{\"k\": 1}]");
+    t.file("sub/inner.csv", "z\n9\n");
+    t.app.open(&t.dir.to_string_lossy()).unwrap();
+    assert_eq!(t.strs("name"), v(&["../", "sub/", "A.json", "b.csv"]));
+    assert_eq!(t.strs("type"), v(&["dir", "dir", "file", "file"]));
+    assert_eq!(t.strs("size")[3], "6");
+    // Enter on a folder: its listing; on a file: the file
+    t.keys(&["j", "Enter"]);
+    assert_eq!(t.strs("name"), v(&["../", "inner.csv"]));
+    t.keys(&["j", "Enter"]);
+    assert_eq!(t.strs("z"), v(&["9"]));
+    // .. goes up; zEnter asks for reader options
+    t.keys(&["q", "q", "j", "j", "j", "z", "Enter", "all_varchar = true", "Enter"]);
+    assert_eq!(t.sheet().cols[0].ty, "VARCHAR");
+    t.keys(&["q", "gk", "Enter"]);
+    assert!(t.sheet().name.ends_with(&*t.dir.parent().unwrap().file_name().unwrap().to_string_lossy()), "{}", t.sheet().name);
 }

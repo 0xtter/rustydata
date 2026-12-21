@@ -178,6 +178,23 @@ impl<B: Backend> App<B> {
                 });
             }
             "expand-col" => self.expand()?,
+            "set-format" => {
+                let (i, c) = (self.ci()?, self.col()?);
+                if !matches!(c.kind(), Kind::Date | Kind::Int | Kind::Float | Kind::Currency) {
+                    return Err("formats apply to dates and numbers: set a type first (@ # % $)".into());
+                }
+                let current = c.effective_format().unwrap_or_default();
+                let f = self.ask("format (strftime for dates, printf for numbers; empty: default): ", &current)?;
+                let mut new = c.clone();
+                new.format = Some(f.clone()).filter(|f| !f.is_empty());
+                // check it on the data before keeping it
+                let sql = format!("SELECT {} FROM {} LIMIT 1", new.display(), self.t());
+                self.db.conn.query_row(&sql, [], |r| r.get::<_, Option<String>>(0)).map_err(err)?;
+                self.change_cols(|s| {
+                    s.cols[i].format = new.format;
+                    s.cols[i].width = 0;
+                });
+            }
             "add-aggregator" => {
                 let i = self.ci()?;
                 let a = self.ask(&format!("aggregator ({AGGREGATORS}): "), "")?;
@@ -269,6 +286,7 @@ impl<B: Backend> App<B> {
             "select-expr" | "unselect-expr" => {
                 let un = cmd.starts_with("un");
                 let e = self.ask(if un { "unselect where (SQL): " } else { "select where (SQL): " }, "")?;
+                let e = resolve_names(&self.sh().cols, &e);
                 self.select(if un { "false" } else { "true" }, &format!("({e})"))?;
             }
             "open-selected" | "open-selected-copy" | "open-copy" => {
@@ -290,6 +308,7 @@ impl<B: Backend> App<B> {
                     self.push_new("copying", name, select, kind, &cols, history)?;
                 }
             }
+            "edit-cell" if matches!(self.sh().kind, SheetKind::Columns { .. }) => self.edit_column_attr()?,
             "edit-cell" => {
                 let (c, base) = self.editable_col()?;
                 let old = self.base_value(&base)?;
@@ -416,6 +435,9 @@ impl<B: Backend> App<B> {
                         vec![i.to_string(), c.name.clone(), ty, c.width.to_string(), c.hidden.to_string(), c.key.to_string(), c.aggs.join(" "), src]
                     })
                     .collect();
+                // hidden columns last
+                let mut rows = rows;
+                rows.sort_by_key(|r| r[4] == "true");
                 let select = values_select(&["#", "name", "type", "width", "hidden", "key", "aggregators", "source"], &rows);
                 let (name, id) = (format!("{}_columns", s.name), s.id);
                 self.push_new("listing", name, select, SheetKind::Columns { parent: id }, &[], vec![])?;
@@ -434,6 +456,11 @@ impl<B: Backend> App<B> {
             "open-file" => {
                 let p = self.ask("open: ", "")?;
                 self.open(&p)?;
+            }
+            "open-file-opts" => {
+                let p = self.ask("open: ", "")?;
+                let o = self.ask("reader options (e.g. sample_size=-1, all_varchar=true): ", "")?;
+                self.open_with(&p, Some(o))?;
             }
             "save" => self.save()?,
             "reload" => {

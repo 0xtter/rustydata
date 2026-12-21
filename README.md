@@ -27,6 +27,21 @@ A VisiData-style terminal spreadsheet in Rust, built on DuckDB.
 - **History**: in any prompt (SQL, new column, search...), `↑`/`↓` recall earlier entries of that
   prompt. They are kept in `~/.local/state/rustydata/history` between runs.
 - **Move columns**: `Shift+←`/`Shift+→` (or `H`/`L`).
+- **Files**: with no file, rustydata lists the current directory: `Enter` opens a file or a folder,
+  `zEnter` asks for extra DuckDB reader options first (`sample_size=-1`, `all_varchar=true`...).
+  `o` opens a path, `zo` a path with reader options. Piped input is recognized as JSON, Parquet or CSV.
+- **Columns**: `C` lists them, hidden ones last; `e` there changes a column's name, width, hidden or
+  key (`hidden` → `false` shows it again), `Enter` goes to it (and shows it if hidden). `gv` shows
+  all hidden columns; the header ends with `+N hidden` when some are.
+- **Dates and formats**: `@` makes a column date and time (`YYYY-mm-dd hh:MM:ss`); `zf` sets a
+  display format (strftime for dates, printf for numbers). Sorting, filters and saved files use the
+  real values.
+- **Computed columns**: a cell whose expression fails shows the error (in red), the rest of the row
+  is shown as usual. An expression giving several rows per row (`unnest(...)`) opens a new sheet
+  with one row per value.
+- **Column names in SQL**: in `=`, `z|` and `z\`, columns are named as shown (renamed, typed or
+  computed ones too). In `X`, sheets are queried by name with their columns as shown:
+  `SELECT name, qty FROM people`.
 - **Keys** follow VisiData: `hjkl`, `[` `]` sort, `F` frequency, `s/t/u` select, `"` open selection,
   `e` edit, `Enter` dive, `^S` save, `q` quit...
 - **SQL instead of Python**: `=` (new column) and `z|` (select where) take DuckDB SQL expressions.
