@@ -117,13 +117,42 @@ pub fn keyname(k: &KeyEvent) -> Option<String> {
         _ => return None,
     })
 }
+/// Things to draw: (x, y, text, style), applied in order (later ones cover earlier ones).
+type Ops = Vec<(u16, u16, String, Style)>;
+
 impl<B: Backend> App<B> {
     pub fn draw(&mut self) {
         let size = self.term.size().unwrap_or_default();
         let (w, h) = (size.width, size.height);
         self.height = h;
+        let status_y = h.saturating_sub(1);
+        let mut ops: Ops = vec![];
+        self.draw_table(&mut ops, w);
+        let cat_x = self.draw_menu_bar(&mut ops, w);
+        let cursor = self.draw_status(&mut ops, w, status_y);
+        self.draw_history(&mut ops, w, status_y);
+        self.draw_menus(&mut ops, &cat_x, w, h, status_y);
+        let _ = self.term.draw(|f| {
+            let area = f.area();
+            let buf = f.buffer_mut();
+            for (x, y, s, st) in &ops {
+                if *y < area.height && *x < area.width {
+                    // Styles are complete: reset first so nothing from a layer below (the cursor band) leaks through.
+                    let cw = (s.width() as u16).min(area.width - x);
+                    buf.set_style(Rect::new(*x, *y, cw, 1), Style::reset());
+                    buf.set_stringn(*x, *y, s, (area.width - x) as usize, *st);
+                }
+            }
+            if let Some(p) = cursor {
+                f.set_cursor_position(p);
+            }
+        });
+    }
+
+    /// The sheet: column headers on row 1, rows from row 2; column 0 marks the cursor and
+    /// selected rows. A fetch error goes to the status line.
+    fn draw_table(&mut self, ops: &mut Ops, w: u16) {
         let body = self.body();
-        let mut ops: Vec<(u16, u16, String, Style)> = vec![];
         let g = self.glyphs;
         let mut fetch_err = None;
         // Table: header on row 1, rows from row 2.
@@ -256,7 +285,10 @@ impl<B: Backend> App<B> {
         if let Some(e) = fetch_err {
             self.error(e);
         }
+    }
 
+    /// The menu bar on row 0; returns where each category starts.
+    fn draw_menu_bar(&mut self, ops: &mut Ops, w: u16) -> Vec<u16> {
         // Menu bar on row 0.
         ops.push((0, 0, " ".repeat(w as usize), theme::bar()));
         let mut x = 1u16;
@@ -275,9 +307,13 @@ impl<B: Backend> App<B> {
         if x + hint.len() as u16 + 1 < w {
             ops.push((w - hint.len() as u16, 0, hint.into(), theme::bar()));
         }
+        cat_x
+    }
 
+    /// The status line, or the prompt being typed; returns where the terminal cursor goes.
+    fn draw_status(&mut self, ops: &mut Ops, w: u16, status_y: u16) -> Option<Position> {
+        let g = self.glyphs;
         // Status line.
-        let status_y = h.saturating_sub(1);
         let mut cursor = None;
         if let Some((label, text, pos)) = &self.prompt_line {
             ops.push((0, status_y, " ".repeat(w as usize), Style::new()));
@@ -334,7 +370,12 @@ impl<B: Backend> App<B> {
                 rx += tw;
             }
         }
+        cursor
+    }
 
+    /// The prompt history (or Ctrl-R matches) just above the prompt.
+    fn draw_history(&mut self, ops: &mut Ops, w: u16, status_y: u16) {
+        let g = self.glyphs;
         // History window just above the prompt: the first item at the bottom, next to the prompt.
         if let Some(p) = &self.prompt_popup {
             let border = Style::new().fg(Color::Blue);
@@ -363,7 +404,11 @@ impl<B: Backend> App<B> {
             }
             ops.push((0, top + n.max(1) as u16 + 1, format!("{bl}{}{br}", g.hline.repeat(inner)), border));
         }
+    }
 
+    /// The open menus, drawn last so they cover the rest.
+    fn draw_menus(&mut self, ops: &mut Ops, cat_x: &[u16], w: u16, h: u16, status_y: u16) {
+        let g = self.glyphs;
         // Open menu: one box per open level, each next to the entry it was opened from,
         // drawn last so they cover the table.
         if let Some(path) = self.menu.clone() {
@@ -432,23 +477,8 @@ impl<B: Backend> App<B> {
                 by += (b.sel - first) as u16;
             }
         }
-
-        let _ = self.term.draw(|f| {
-            let area = f.area();
-            let buf = f.buffer_mut();
-            for (x, y, s, st) in &ops {
-                if *y < area.height && *x < area.width {
-                    // Styles are complete: reset first so nothing from a layer below (the cursor band) leaks through.
-                    let cw = (s.width() as u16).min(area.width - x);
-                    buf.set_style(Rect::new(*x, *y, cw, 1), Style::reset());
-                    buf.set_stringn(*x, *y, s, (area.width - x) as usize, *st);
-                }
-            }
-            if let Some(p) = cursor {
-                f.set_cursor_position(p);
-            }
-        });
     }
+
 
     /// Line editor on the status line, with shell keys (see `line.rs`). Up/Down walk this prompt's
     /// history, shown in a small window above; Ctrl-R searches it (fzf-like). None when cancelled.
