@@ -48,6 +48,8 @@ use sqlparse::split_sql;
 #[cfg(test)]
 pub use {draw::scroll_to_cursor, menu::{menu_commands, MENU}};
 
+/// The error of a command the user cancelled (Esc in a prompt, ^C during a query).
+const CANCELLED: &str = "cancelled";
 const UNDO_LIMIT: usize = 10;
 /// At most this many rows in the old tables kept for undo, per sheet (they take disk space).
 const UNDO_ROWS: u64 = if cfg!(test) { 30 } else { 20_000_000 };
@@ -71,7 +73,7 @@ pub struct App<B: Backend> {
     pub term: Terminal<B>,
     events: Box<dyn FnMut(Duration) -> Ev>,
     pub status: String,
-    status_err: bool,
+    pub(crate) status_err: bool,
     prefix: String,
     search: Option<(String, bool)>,
     /// Clipboard table and the statements that built it.
@@ -188,8 +190,11 @@ impl<B: Backend> App<B> {
     fn run_cmd(&mut self, cmd: &str) {
         self.status.clear();
         self.status_err = false;
-        if let Err(e) = self.exec(cmd) {
-            self.error(e);
+        match self.exec(cmd) {
+            Ok(()) => {}
+            // Esc in a prompt, ^C on a query: said, not shown as an error
+            Err(e) if e == CANCELLED => self.msg(CANCELLED),
+            Err(e) => self.error(e),
         }
     }
 
@@ -255,12 +260,12 @@ impl<B: Backend> App<B> {
 
     /// A prompt; its history is the one of its kind (sql, regex, path...: `history_key`).
     fn ask(&mut self, label: &str, init: &str) -> Res<String> {
-        self.prompt(label, init, history_key(label)).ok_or_else(|| "cancelled".to_string())
+        self.prompt(label, init, history_key(label)).ok_or_else(|| CANCELLED.to_string())
     }
 
     /// A prompt for a cell value (its label names the column): the "value" history.
     fn ask_value(&mut self, label: &str, init: &str) -> Res<String> {
-        self.prompt(label, init, Some("value")).ok_or_else(|| "cancelled".to_string())
+        self.prompt(label, init, Some("value")).ok_or_else(|| CANCELLED.to_string())
     }
 
     fn ask_num(&mut self, label: &str) -> Res<u64> {

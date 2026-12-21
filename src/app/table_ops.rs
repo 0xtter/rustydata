@@ -44,7 +44,7 @@ impl<B: Backend> App<B> {
         match job.join() {
             Ok((c, r)) => {
                 self.worker = Some(c);
-                r.map_err(|e| if cancelled { "cancelled".into() } else { e.to_string() })
+                r.map_err(|e| if cancelled { CANCELLED.into() } else { e.to_string() })
             }
             Err(_) => Err("worker panicked".into()),
         }

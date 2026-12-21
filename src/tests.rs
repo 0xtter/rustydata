@@ -1663,3 +1663,12 @@ fn a_view_on_top_follows_its_source() {
     t.keys(&["j", "j"]);
     assert_eq!(t.sheet().nrows, 5);
 }
+
+#[test]
+fn cancelling_is_not_an_error() {
+    let mut t = T::with_csv("cancel");
+    t.keys(&["X", "SELECT 1", "Esc"]);
+    assert_eq!((t.app.status.as_str(), t.app.status_err), ("cancelled", false));
+    t.keys(&["X", "NOT SQL", "Enter"]);
+    assert!(t.app.status_err, "a real error is one");
+}

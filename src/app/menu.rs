@@ -311,8 +311,10 @@ impl<B: Backend> App<B> {
                     MenuAct::UseFunction { name, ty, args } => self.use_function(&name, &ty, args),
                     MenuAct::Cmd(_) => unreachable!(),
                 };
-                if let Err(e) = res {
-                    self.error(e);
+                match res {
+                    Ok(()) => {}
+                    Err(e) if e == CANCELLED => self.msg(CANCELLED),
+                    Err(e) => self.error(e),
                 }
             }
         }
