@@ -454,3 +454,46 @@ pub fn fetch_tolerant(c: &Connection, t: &str, view: bool, cols: &[&Column], sta
     }
     Ok(rows)
 }
+
+/// Deletes the temporary files (working database, piped input, clipboard) that rustydata
+/// processes no longer running left in `dir`, after a crash. Their names hold the process id;
+/// a process is known to be gone when Linux's /proc has no entry for it (elsewhere: nothing is
+/// deleted). Returns how many files were removed.
+pub fn clean_stale_temp_files(dir: &std::path::Path) -> usize {
+    if !std::path::Path::new("/proc/self").exists() {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut removed = 0;
+    for e in entries.filter_map(Result::ok) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix("rustydata-").map(|r| r.strip_prefix("clip-").unwrap_or(r)) else { continue };
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let tail = &rest[digits.len()..];
+        let ours = tail.starts_with(".duckdb") || tail.starts_with("-stdin.") || tail == ".tsv";
+        let Ok(pid) = digits.parse::<u32>() else { continue };
+        if ours && pid != std::process::id() && !std::path::Path::new(&format!("/proc/{pid}")).exists() && std::fs::remove_file(e.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stale_temp_files_are_removed() {
+        let dir = std::env::temp_dir().join(format!("rustydata-cleanup-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let me = std::process::id();
+        let gone = 4_000_000_000u32; // above any real pid
+        for n in [format!("rustydata-{gone}.duckdb"), format!("rustydata-{gone}.duckdb.wal"), format!("rustydata-{gone}-stdin.json"), format!("rustydata-clip-{gone}.tsv"), format!("rustydata-{me}.duckdb"), "rustydata-notes.txt".into(), format!("other-{gone}.duckdb")] {
+            std::fs::write(dir.join(n), "x").unwrap();
+        }
+        assert_eq!(super::clean_stale_temp_files(&dir), 4);
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, [format!("other-{gone}.duckdb"), format!("rustydata-{me}.duckdb"), "rustydata-notes.txt".into()]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

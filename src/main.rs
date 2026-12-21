@@ -64,6 +64,8 @@ fn main() {
         files.push(if std::io::stdin().is_terminal() { ".".into() } else { "-".into() });
     }
 
+    // files left by rustydata processes that crashed
+    engine::clean_stale_temp_files(&std::env::temp_dir());
     let tmp = std::env::temp_dir().join(format!("rustydata-{}.duckdb", std::process::id()));
     let db = engine::Db::open(Some(tmp)).unwrap_or_else(|e| fail(&e));
     let events = Box::new(|t: std::time::Duration| match event::poll(t) {
