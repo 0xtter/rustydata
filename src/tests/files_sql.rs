@@ -272,3 +272,40 @@ fn directory_sheet() {
     t.keys(&["q", "gk", "Enter"]);
     assert!(t.sheet().name.ends_with(&*t.dir.parent().unwrap().file_name().unwrap().to_string_lossy()), "{}", t.sheet().name);
 }
+
+#[test]
+fn reopening_a_saved_session_script() {
+    let mut t = T::with_csv("reopen");
+    t.goto("amount");
+    t.keys(&["]", "=", "amount * 2", "Enter"]);
+    t.goto("price");
+    t.keys(&["-"]);
+    t.goto("city");
+    t.keys(&["^", "^u", "town", "Enter"]);
+    let expect_names = t.names();
+    let expect_rows = t.strs("name");
+    let script = format!("{}/session.sql", t.dir.display());
+    t.keys(&["^s", "^u", &script, "Enter"]);
+    // opened in the same session: the script's tables (t1, t2...) cannot meet the session's
+    t.app.open(&script).unwrap();
+    assert_eq!(t.sheet().name, "session");
+    assert_eq!(t.names(), expect_names);
+    assert_eq!(t.strs("name"), expect_rows);
+    assert_eq!(t.strs("amount * 2")[0], "20");
+    // its SQL history replays in a fresh DuckDB
+    let lines = {
+        let s = t.sheet();
+        s.sql_lines()
+    };
+    let (setup, view) = lines.split_at(lines.len() - 1);
+    let c = duckdb::Connection::open_in_memory().unwrap();
+    c.execute_batch(&setup.join("\n")).unwrap();
+    let names: Vec<String> = {
+        let mut st = c.prepare(view[0].trim_end_matches(';')).unwrap();
+        st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    assert_eq!(names, expect_rows);
+    // a script must end with a query
+    let bad = t.file("bad.sql", "CREATE TABLE x AS SELECT 1;");
+    assert!(t.app.open(&bad).unwrap_err().contains("end with a query"));
+}

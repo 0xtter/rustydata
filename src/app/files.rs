@@ -57,6 +57,9 @@ impl<B: Backend> App<B> {
         if path != "-" && std::path::Path::new(path).is_dir() {
             return self.open_dir(path);
         }
+        if loader::extension(path) == "sql" {
+            return self.open_script(path);
+        }
         let mut opts = self.opts.clone();
         if let Some(o) = reader_opts.map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) {
             opts.reader_opts = Some(match &opts.reader_opts {
@@ -155,5 +158,45 @@ impl<B: Backend> App<B> {
             self.open_with(&target.to_string_lossy(), opts.clone())?;
         }
         Ok(())
+    }
+}
+
+impl<B: Backend> App<B> {
+    /// A `.sql` script, as ^S saves a sheet (or any script ending with a query): its statements
+    /// run in a scratch in-memory database, so its table names cannot meet the session's, and the
+    /// result of the last one (the sheet as it was shown) opens as a sheet.
+    pub fn open_script(&mut self, path: &str) -> Res<()> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let mut stmts = split_sql(&text);
+        let last = stmts.pop().ok_or("the script is empty")?;
+        let first = last.split_whitespace().next().unwrap_or("").to_lowercase();
+        if !["select", "from", "with", "values", "table", "pivot", "unpivot", "summarize", "describe", "show"].contains(&first.as_str()) {
+            return Err("the script must end with a query: its result opens as a sheet".into());
+        }
+        let home: String = self.db.conn.query_row("SELECT current_database()", [], |r| r.get(0)).map_err(err)?;
+        // a table name the script does not use, so that the sheet's SQL history replays
+        let mut name = self.db.fresh_name();
+        while text.contains(&q(&name)) {
+            name = self.db.fresh_name();
+        }
+        let scratch = format!("__rd_script_{name}");
+        let create = format!("CREATE TABLE {}.main.{} AS SELECT *, false AS {} FROM ({last})", q(&home), q(&name), q(SEL));
+        let (n, statements) = (name.clone(), stmts.clone());
+        let nt = self.bg("running the script", move |c| {
+            c.execute_batch(&format!("ATTACH ':memory:' AS {s}; USE {s};", s = q(&scratch)))?;
+            let run = statements.iter().try_for_each(|s| c.execute_batch(s)).and_then(|()| c.execute_batch(&create));
+            // back to the working database whatever happened, the scratch one goes away
+            c.execute_batch(&format!("USE {}; DETACH {};", q(&home), q(&scratch)))?;
+            run?;
+            let schema = schema(c, &n)?;
+            let nrows = c.query_row(&format!("SELECT count(*) FROM {}", q(&n)), [], |r| r.get::<_, i64>(0))? as u64;
+            Ok(NewTable { schema, nrows })
+        })?;
+        let title = std::path::Path::new(path).file_stem().map_or("script".into(), |s| s.to_string_lossy().into_owned());
+        // the history replays the script, then makes this sheet's table of its result
+        let history: Vec<String> = stmts.iter().map(|s| format!("{s};")).collect();
+        let made_by = create_sql(&name, &format!("SELECT *, false AS {} FROM ({last})", q(SEL)));
+        let made = (self.db.adopt(name), nt, made_by);
+        self.push_made(made, title, SheetKind::Data { source: None }, &[], history)
     }
 }
