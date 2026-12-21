@@ -4,7 +4,7 @@ use super::*;
 
 impl<B: Backend> App<B> {
     pub fn exec(&mut self, cmd: &str) -> Res<()> {
-        if !(self.sh().table.view && !VIEW_OK.contains(&cmd)) {
+        if !self.sh().table.view || on_view(cmd) {
             return self.exec_on(cmd);
         }
         // Selections, edits, sorts... need a real table: turn the view into one first.
@@ -525,7 +525,7 @@ impl<B: Backend> App<B> {
             }
             "load-extension" => self.open_extensions(None)?,
             "help" => {
-                let rows: Vec<Vec<String>> = COMMANDS.iter().map(|(k, c, h)| vec![k.to_string(), c.to_string(), h.to_string()]).collect();
+                let rows: Vec<Vec<String>> = COMMANDS.iter().map(|c| vec![c.keys.into(), c.name.into(), c.help.into()]).collect();
                 let select = values_select(&["keys", "command", "description"], &rows);
                 self.push_new("listing", "help".into(), select, SheetKind::Meta, &[], vec![])?;
             }

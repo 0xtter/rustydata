@@ -535,7 +535,7 @@ fn duckdb_catalog() {
 
 #[test]
 fn every_command_is_dispatched() {
-    for (_, cmd, _) in COMMANDS {
+    for cmd in COMMANDS.iter().map(|c| &c.name) {
         let mut t = T::with_csv(&format!("cmd-{cmd}"));
         // Prompts see the end of input and cancel; no command may be unknown or panic.
         if let Err(e) = t.app.exec(cmd) {
@@ -632,12 +632,12 @@ fn bench() {
 fn menu_lists_every_command_once() {
     use crate::app::{menu_commands, MENU};
     let all = menu_commands();
-    for (_, cmd, _) in COMMANDS {
+    for cmd in COMMANDS.iter().map(|c| &c.name) {
         let n = all.iter().filter(|c| *c == cmd).count();
         assert_eq!(n, 1, "{cmd} is {n} times in the menu");
     }
     for cmd in &all {
-        assert!(COMMANDS.iter().any(|c| c.1 == *cmd), "menu has unknown {cmd}");
+        assert!(COMMANDS.iter().any(|c| c.name == *cmd), "menu has unknown {cmd}");
     }
     let hot: std::collections::HashSet<char> = MENU.iter().map(|m| m.1).collect();
     assert_eq!(hot.len(), MENU.len(), "hotkeys are unique");

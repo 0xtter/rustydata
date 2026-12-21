@@ -32,7 +32,7 @@ pub use menu::{categories, MenuAct, MenuNode};
 pub use draw::keyname;
 pub use sheet::{Sheet, SheetKind, Undo};
 pub use theme::{Glyphs, ASCII, UNICODE};
-use commands::VIEW_OK;
+use commands::on_view;
 use draw::clean;
 use line::Line;
 pub use line::Popup;
