@@ -1,0 +1,63 @@
+# rustydata
+
+Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: README.md.
+
+## Build and test
+
+- NixOS: `nix-shell` first (gcc/g++ for the bundled DuckDB C++).
+- `cargo build --release` for daily work (incremental, ~5 s after a Rust change). The first build of
+  a profile compiles DuckDB's C++ (15-30 min); `.cargo/config.toml` caps it at 4 jobs (RAM).
+- `cargo build --profile dist`: final optimized build. Only when asked: it recompiles DuckDB.
+- `--no-default-features`: links DuckDB's official prebuilt libduckdb.so instead of compiling it.
+- `cargo test --release`: end-to-end tests in a headless terminal (`src/tests/`, by topic). Ignored tests
+  need the network (`-- --ignored`) or a big file (`RD_BENCH=file.csv ... bench`).
+- `cargo clippy --release`: keep it at the current warnings (too-many-arguments, collapsible-if).
+
+## Architecture
+
+- `src/loader.rs`: a loader returns the SQL relation DuckDB reads (`read_csv(...)`, `ATTACH`...),
+  never parses data. New format = one `Loader` in `registry()`.
+- `src/engine.rs`: sheet tables, `Column` (a SQL expression: base column or `Expr`, plus cast and
+  display format), `fetch` / `fetch_tolerant` (one rowid range per screen).
+- `src/app/`: one file per topic (see README "Code"). `mod.rs` holds `App`; child modules add
+  `impl App` blocks and reach each other's items through `use super::*` (`pub(super)` items).
+
+Invariants that everything relies on:
+
+- Every sheet is a DuckDB table or view in a temporary working database. A table's `rowid` is
+  0..n-1 in display order, plus the hidden boolean column `__rd_sel` (`engine::SEL`) for selection.
+- Reordering or removing rows builds a new table (`CREATE TABLE AS ... ORDER BY`) via
+  `replace_table` (undo snapshot + history); selections and cell edits are `UPDATE`s.
+- Views have no rowid: read with LIMIT/OFFSET, `table.order()` instead of `ORDER BY rowid`.
+  Commands declared `table(...)` (not `any(...)`) in commands.rs turn a view into a table first
+  (`exec`). `Table::row(r)`, `cursor_value`, `rows_cond` hide the table/view difference.
+- Every statement that changes a sheet goes into its `history` (shown by `Q`, saved as `.sql`).
+- Heavy queries run through `bg()` on one long-lived worker connection; session settings (`SET`)
+  must be run on both connections (`run_statement`).
+- `data_gen` goes up on every data change; views are recounted when it moved (`draw_table`).
+- Column names in user SQL go through `sqlparse::resolve_names` (DuckDB's parser), never by hand.
+
+## Adding a command
+
+1. Entry in `COMMANDS` (commands.rs): `any(keys, name, help)` if it works on a view as it is
+   (only reads), else `table(...)`.
+2. Place it in `MENU` (menu.rs); a test fails if a command is missing or appears twice.
+3. Match arm in the right family: `cmd_move.rs`, `cmd_columns.rs`, `cmd_rows.rs` or
+   `cmd_sheets.rs`; larger logic as a method in the topic file.
+4. A prompt asks with `ask(label, init)`: give the label a kind in `history::history_key` (or use
+   `ask_value` for a cell value, whose label names a column).
+5. A test in `src/tests/<topic>.rs` driving keys with `T::keys` (`"Enter"`, `"^x"`, `"M-x"`, `"S-Left"`
+   are keys; other tokens are typed). A command that fails before its prompt leaves the typed
+   text to run as commands: send only its key in that case.
+
+## Conventions
+
+- Smallest change that fully works; keep the module layout; comment only the why.
+- Run the full test suite and clippy before saying something works; rebuild `target/release`.
+  Commit only when the suite passes (check the result line, not just that it printed one).
+- Multi-line edits: exact-match edits (the Edit tool), not regex replacements over large spans.
+- Commits: author is the git config identity (GitHub noreply email). Never add a
+  `Co-Authored-By` line or any AI attribution. No mention of other tools in code, docs or commits.
+- Releases: bump `version` in Cargo.toml (semver), build (updates Cargo.lock), commit
+  `vX.Y.Z: summary`, annotated tag `vX.Y.Z`, `git push origin master --tags` (remote is SSH).
+- License: MIT.
