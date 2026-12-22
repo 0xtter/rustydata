@@ -130,7 +130,7 @@ impl<B: Backend> App<B> {
                     match self.load_ext(name, Some(repo == "community")) {
                         Ok(()) => loaded.push(name.clone()),
                         Err(e) => {
-                            failed = Some(format!("{name}: {}", e.lines().next().unwrap_or("")));
+                            failed = Some(format!("{name}: {e}")); // the reason is often on the next lines
                             break;
                         }
                     }
