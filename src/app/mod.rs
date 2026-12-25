@@ -92,6 +92,8 @@ pub struct App<B: Backend> {
     pub(crate) prompt_popup: Option<line::Popup>,
     /// Where the last draw put things, for the mouse.
     pub(crate) geo: Geo,
+    /// Keys from the config file: (keys, command), before the built-in ones.
+    pub user_keys: Vec<(String, &'static str)>,
     /// A graph shown over the sheet (`.`), until q or Esc.
     pub(crate) graph: Option<graph::Graph>,
     /// Open menu: [category, index in each open level...].
@@ -140,6 +142,7 @@ impl<B: Backend> App<B> {
             prompt_popup: None,
             geo: Geo::default(),
             graph: None,
+            user_keys: vec![],
             menu: None,
             glyphs: &UNICODE,
             ext_funcs: vec![],
@@ -199,7 +202,8 @@ impl<B: Backend> App<B> {
         if key == "Esc" || key == "^C" {
             return;
         }
-        match command_for(&keys) {
+        let user = self.user_keys.iter().find(|(k, _)| *k == keys).map(|k| k.1);
+        match user.or_else(|| command_for(&keys)) {
             Some(cmd) => self.run_cmd(cmd),
             None => self.error(format!("no command on {keys}")),
         }

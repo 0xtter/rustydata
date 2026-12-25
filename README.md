@@ -131,9 +131,28 @@ Its functions can then be used in `=` columns, `z|` conditions and `X` queries.
 - Always loaded: put the statements in `~/.config/rustydata/init.sql`, for example
   `INSTALL netquack FROM community; LOAD netquack;`, or `SET` settings an extension needs.
 - Example with netquack: `=` then `extract_domain(url)` adds a domain column; `F` on it counts domains.
-- An extension must be published for the DuckDB version built in (2.0.1). `geoip_rs` has no build
-  for it yet (DuckDB's server answers 404), so it can't load until its author publishes one.
+- An extension must be built for the DuckDB version built in (2.0.1). `duckdb_geoip_rs` is published for
+  it but was built for 2.0.0, so DuckDB refuses it until its author rebuilds it.
 - **Colors** are the 16 ANSI colors only, so your terminal theme (Catppuccin, Gruvbox...) applies as is.
+
+## Configuration
+
+`~/.config/rustydata/config.yaml` (or `$XDG_CONFIG_HOME/rustydata/config.yaml`); every setting is optional and
+the command line wins over it:
+
+```yaml
+ascii: false            # plain ASCII drawing (--ascii)
+mouse: true             # false leaves the mouse to the terminal (--no-mouse)
+extensions: [netquack]  # installed and loaded at start (-x)
+sql:                    # statements run at start, after init.sql
+  - SET threads = 4
+keys:                   # your keys: key: command name (^H lists the names)
+  "^F": search-all
+  gx: function-palette
+```
+
+Keys are written as rustydata names them: `^F` (Ctrl), `M-x` (Alt), `S-Space`, `F5`, and `g`/`z` prefixes
+(`gx`). A mistake (unknown setting or command) shows at start; the rest still applies.
 
 ## How it works
 

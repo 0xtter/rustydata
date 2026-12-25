@@ -1,4 +1,5 @@
 mod app;
+mod config;
 mod engine;
 mod loader;
 #[cfg(test)]
@@ -37,7 +38,10 @@ options:
   -h, --help            this help; press ^H or F1 inside for the commands
 
 At start, ~/.config/rustydata/init.sql (or $XDG_CONFIG_HOME/rustydata/init.sql) is run
-if it exists: put LOAD, SET or ATTACH statements there.
+if it exists: put LOAD, SET or ATTACH statements there. ~/.config/rustydata/config.yaml sets ascii, mouse,
+extensions, sql (statements to run at start) and keys (key: command name), e.g.
+  keys:
+    \"^F\": search-all
 
 System clipboard (Y, zY, zP...): wl-copy/wl-paste, xclip, xsel or pbcopy/pbpaste, else the
 terminal (OSC 52, copy only). Set RUSTYDATA_COPY / RUSTYDATA_PASTE to use other commands.";
@@ -89,6 +93,21 @@ fn main() {
         Ok(true) => event::read().map(Ev::Event).unwrap_or(Ev::Timeout),
         _ => Ev::Timeout,
     });
+    // config.yaml: what the command line does not say
+    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")));
+    let cfg_path = config_dir.as_ref().map(|c| c.join("rustydata/config.yaml")).filter(|p| p.exists());
+    let (cfg, cfg_errors) = match &cfg_path {
+        Some(p) => match std::fs::read_to_string(p) {
+            Ok(text) => config::parse(&text),
+            Err(e) => (config::Config::default(), vec![e.to_string()]),
+        },
+        None => (config::Config::default(), vec![]),
+    };
+    ascii |= cfg.ascii.unwrap_or(false);
+    mouse &= cfg.mouse.unwrap_or(true);
+    let extensions: Vec<String> = cfg.extensions.iter().cloned().chain(extensions).collect();
     let mut app = App::new(db, ratatui::init(), events, opts);
     // clicks and the wheel (Shift+drag still selects text in most terminals)
     if mouse {
@@ -105,17 +124,23 @@ fn main() {
     }
     app.clip_copy = std::env::var("RUSTYDATA_COPY").ok().filter(|c| !c.is_empty());
     app.clip_paste = std::env::var("RUSTYDATA_PASTE").ok().filter(|c| !c.is_empty());
-    let mut errors = vec![];
+    let mut errors: Vec<String> = vec![];
+    let cfg_name = "config.yaml";
+    errors.extend(cfg_errors.iter().map(|e| format!("{cfg_name}: {e}")));
+    for (keys, name) in &cfg.keys {
+        match app::COMMANDS.iter().find(|c| c.name == name) {
+            _ if keys == "g" || keys == "z" || keys.is_empty() => errors.push(format!("{cfg_name}: {keys:?} can't be bound: g and z start other keys")),
+            Some(c) => app.user_keys.push((keys.clone(), c.name)),
+            None => errors.push(format!("{cfg_name}: keys: no command named {name} (^H lists them)")),
+        }
+    }
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/state")));
     if let Some(dir) = state {
         app.load_history(dir.join("rustydata/history"));
     }
-    let config =std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")));
-    if let Some(init) = config.map(|c| c.join("rustydata/init.sql")).filter(|p| p.exists()) {
+    if let Some(init) = config_dir.map(|c| c.join("rustydata/init.sql")).filter(|p| p.exists()) {
         match std::fs::read_to_string(&init) {
             Ok(sql) if !sql.trim().is_empty() => {
                 if let Err(e) = app.run_init(&sql) {
@@ -125,6 +150,9 @@ fn main() {
             Ok(_) => {}
             Err(e) => errors.push(format!("{}: {e}", init.display())),
         }
+    }
+    if !cfg.sql.is_empty() && let Err(e) = app.run_init(&cfg.sql.join(";\n")) {
+        errors.push(format!("{cfg_name}: sql: {e}"));
     }
     for x in &extensions {
         if let Err(e) = app.load_extension(x) {
@@ -151,8 +179,9 @@ fn main() {
             errors.push(format!("{what}: {e}"));
         }
     }
-    if let Some(e) = errors.first() {
-        app.status = e.clone();
+    if !errors.is_empty() {
+        app.status = errors.join("  |  ");
+        app.status_err = true;
     }
     let opened = !app.sheets.is_empty();
     app.run();
