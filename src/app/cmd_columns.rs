@@ -118,8 +118,8 @@ impl<B: Backend> App<B> {
             }
             "add-aggregator" => {
                 let i = self.ci()?;
-                let a = self.ask(&format!("aggregator ({AGGREGATORS}): "), "")?;
-                agg_sql(&a, "x").ok_or(format!("unknown aggregator {a}"))?;
+                let set = self.col()?.aggs;
+                let a = self.pick_aggregator("aggregator (+ adds, again removes): ", &set)?;
                 self.change_cols(|s| {
                     let aggs = &mut s.cols[i].aggs;
                     match aggs.iter().position(|x| *x == a) {
@@ -132,7 +132,7 @@ impl<B: Backend> App<B> {
             }
             "show-aggregate" => {
                 let c = self.col()?;
-                let a = self.ask(&format!("aggregate ({AGGREGATORS}): "), "")?;
+                let a = self.pick_aggregator("aggregate: ", &[])?;
                 let e = agg_sql(&a, &c.expr()).ok_or(format!("unknown aggregator {a}"))?;
                 let sql = format!("SELECT CAST({e} AS VARCHAR) FROM {}", self.t());
                 let v: Option<String> = self.bg("aggregating", move |c| c.query_row(&sql, [], |r| r.get(0)))?;
@@ -164,5 +164,18 @@ impl<B: Backend> App<B> {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+}
+
+impl<B: Backend> App<B> {
+    /// Picks an aggregator in a list; those in `set` are checked.
+    fn pick_aggregator(&mut self, label: &str, set: &[String]) -> Res<String> {
+        let width = AGGREGATORS.iter().map(|a| a.0.len()).max().unwrap_or(0);
+        let items: Vec<String> = AGGREGATORS
+            .iter()
+            .map(|(n, d)| format!("{} {n:<width$}  {d}", if set.iter().any(|s| s == n) { "[x]" } else { "[ ]" }))
+            .collect();
+        let i = self.pick(label, &items).ok_or(CANCELLED)?;
+        Ok(AGGREGATORS[i].0.to_string())
     }
 }

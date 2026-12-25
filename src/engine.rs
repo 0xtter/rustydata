@@ -276,11 +276,28 @@ pub fn agg_sql(agg: &str, e: &str) -> Option<String> {
         "mean" | "avg" => format!("avg({e})"),
         "distinct" => format!("count(DISTINCT {e})"),
         "stdev" => format!("stddev_samp({e})"),
+        "list" => format!("list({e})"),
+        "list_distinct" => format!("list(DISTINCT {e})"),
         _ => return None,
     })
 }
 
-pub const AGGREGATORS: &str = "sum mean min max count distinct median mode stdev first last";
+/// Name and description, as offered by `+` and `z+`.
+pub const AGGREGATORS: &[(&str, &str)] = &[
+    ("sum", "total"),
+    ("mean", "average"),
+    ("min", "smallest value"),
+    ("max", "largest value"),
+    ("count", "values that are not null"),
+    ("distinct", "number of different values"),
+    ("median", "middle value"),
+    ("mode", "most frequent value"),
+    ("stdev", "standard deviation"),
+    ("first", "first value"),
+    ("last", "last value"),
+    ("list", "every value, as a list"),
+    ("list_distinct", "every different value, as a list"),
+];
 
 /// A freshly created sheet table.
 pub struct NewTable {

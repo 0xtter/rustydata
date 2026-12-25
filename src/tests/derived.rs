@@ -25,6 +25,23 @@ fn frequency_and_dive() {
     t.goto("city");
     t.keys(&["!", "gF"]);
     assert_eq!(t.strs("sum_amount"), v(&["4", "17", "7"]));
+    // list aggregators: the values of each bin (picked in the list: a few letters, or Down)
+    t.keys(&["q"]);
+    t.goto("name");
+    t.keys(&["+", "list_distinct", "Enter"]);
+    t.goto("amount");
+    t.keys(&["+", "every value", "Enter"]);
+    assert_eq!(t.sheet().cols.iter().find(|c| c.name == "amount").unwrap().aggs, v(&["sum", "list"]));
+    t.goto("city");
+    t.keys(&["gF"]);
+    let lists: Vec<String> = t.strs("list_amount").iter().map(|l| { let mut x: Vec<&str> = l.trim_matches(['[', ']']).split(", ").collect(); x.sort(); x.join(" ") }).collect();
+    assert_eq!(lists, v(&["1 3", "10 7", "7"]));
+    assert_eq!(t.strs("list_distinct_name").len(), 3);
+    // Esc in the list adds nothing
+    t.keys(&["q"]);
+    t.goto("amount");
+    t.keys(&["+", "Esc"]);
+    assert_eq!(t.sheet().cols.iter().find(|c| c.name == "amount").unwrap().aggs, v(&["sum", "list"]));
 }
 
 #[test]
