@@ -15,11 +15,16 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 | daily (quick rebuilds) | `cargo build --release` | `target/release/rustydata` |
 | final, single binary (DuckDB compiled in) | `cargo build --profile dist` | `target/dist/rustydata` |
 | final, no DuckDB compile (fast) | `RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN' cargo build --profile dist --no-default-features` | `target/dist/rustydata` + `target/duckdb-download/*/*/libduckdb.so` |
+| Nix package (final profile) | `nix build` (flake) or `nix-build` | `result/bin/rustydata` |
 
-- The last one uses DuckDB's official pre-built `libduckdb.so` (json, parquet and icu built in).
+- The "no DuckDB compile" build uses DuckDB's official pre-built `libduckdb.so` (json, parquet and icu built in).
   Copy it next to `rustydata`: the binary loads it from its own folder.
 - A build runs on the distro it was built on and newer ones, for the CPU it was built on
   (x86-64, arm64...). To run on another distro, build on the oldest one you need.
+- Nix: `nix run github:0xtter/rustydata -- data.csv` without installing; in a NixOS or home-manager
+  configuration, add the flake as an input and its `overlays.default`, then `pkgs.rustydata`.
+
+## Features
 
 - **Remote files and databases**: `rustydata s3://bucket/logs/2026.parquet`, `https://...csv`, `gs://`, `r2://`,
   `hf://`, `az://` (credentials from the usual chain: environment, `~/.aws` with `AWS_PROFILE`, `az login`);

@@ -9,6 +9,7 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   a profile compiles DuckDB's C++ (15-30 min); `.cargo/config.toml` caps it at 4 jobs (RAM).
 - `cargo build --profile dist`: final optimized build. Only when asked: it recompiles DuckDB.
 - `--no-default-features`: links DuckDB's official prebuilt libduckdb.so instead of compiling it.
+- Nix package: `package.nix` (used by `default.nix` and `flake.nix`); `nix build` is a full build too.
 - `cargo test --release`: end-to-end tests in a headless terminal (`src/tests/`, by topic). Ignored tests
   need the network (`-- --ignored`) or a big file (`RD_BENCH=file.csv ... bench`).
 - `cargo clippy --release`: keep it at the current warnings (too-many-arguments, collapsible-if).
