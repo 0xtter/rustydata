@@ -127,14 +127,19 @@ impl Loader for Attach {
     fn schemes(&self) -> &'static [&'static str] {
         self.schemes
     }
-    fn open(&self, conn: &Connection, path: &str, _: &Options) -> Result<Vec<Relation>, String> {
+    fn open(&self, conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relation>, String> {
         let n = ATTACH_N.with(|c| {
             c.set(c.get() + 1);
             c.get()
         });
         let alias = format!("src{n}");
         let ty = self.ty.map(|t| format!(", TYPE {t}")).unwrap_or_default();
-        let attach = format!("ATTACH {} AS {} (READ_ONLY{ty});", lit(path), q(&alias));
+        // --reader-opts: more ATTACH options (TOKEN '...', DISABLE_SSL true for a quack server)
+        let more = opts.reader_opts.as_deref().filter(|o| !o.trim().is_empty()).map(|o| format!(", {o}")).unwrap_or_default();
+        // rustydata never writes to a source; quack refuses READ_ONLY (it is read-write only)
+        let mode = if self.ty == Some("quack") { "" } else { "READ_ONLY" };
+        let opts = [mode.to_string(), ty, more].concat();
+        let attach = format!("ATTACH {} AS {} ({});", lit(path), q(&alias), opts.trim_start_matches(", "));
         conn.execute_batch(&attach).map_err(|e| e.to_string())?;
         let list = format!(
             "(SELECT database_name AS database, schema_name AS schema, table_name AS name, 'table' AS type, \
@@ -168,6 +173,8 @@ pub fn registry() -> Vec<Box<dyn Loader>> {
         Box::new(Attach { name: "postgres", exts: &[], schemes: &["postgres", "postgresql"], ty: Some("postgres") }),
         Box::new(Attach { name: "mysql", exts: &[], schemes: &["mysql"], ty: Some("mysql") }),
         Box::new(Attach { name: "motherduck", exts: &[], schemes: &["md", "motherduck"], ty: None }),
+        // another DuckDB serving its database (quack_serve), through the quack extension
+        Box::new(Attach { name: "quack", exts: &[], schemes: &["quack"], ty: Some("quack") }),
     ]
 }
 

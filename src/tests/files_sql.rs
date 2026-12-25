@@ -329,3 +329,30 @@ fn bin_selection_replays_without_the_frequency_table() {
     let n: i64 = c.query_row(&format!("SELECT count(*) FROM \"{parent}\" WHERE __rd_sel"), [], |r| r.get(0)).unwrap();
     assert_eq!(n, 4);
 }
+
+/// Needs the quack extension (downloaded on first use).
+#[test]
+#[ignore]
+fn quack_server_opens_like_a_database() {
+    let mut t = T::new("quack");
+    let file = t.dir.join("served.duckdb");
+    let server = duckdb::Connection::open(&file).unwrap();
+    let port = 40000 + std::process::id() % 20000;
+    let uri = format!("quack://127.0.0.1:{port}");
+    server
+        .execute_batch(&format!(
+            "INSTALL quack; LOAD quack; CREATE TABLE people AS SELECT range AS id, 'p' || range AS name FROM range(5); \
+             CREATE TABLE towns AS SELECT 'Paris' AS town; \
+             SELECT * FROM quack_serve('{uri}', disable_ssl := true, token := 'secret-token');"
+        ))
+        .unwrap();
+    t.app.opts.reader_opts = Some("TOKEN 'secret-token', DISABLE_SSL true".into());
+    t.app.open(&uri).unwrap();
+    // two tables: the list of them, Enter opens one
+    assert_eq!(t.strs("name"), v(&["people", "towns"]));
+    t.keys(&["Enter"]);
+    assert_eq!(t.strs("name"), v(&["p0", "p1", "p2", "p3", "p4"]));
+    // the client goes first: a server stopping waits for the clients still attached
+    drop(t);
+    drop(server);
+}
