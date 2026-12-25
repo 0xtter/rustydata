@@ -10,6 +10,7 @@ impl<B: Backend> App<B> {
             "dive-copy" => self.dive(false, true)?,
             "dive-selected" => self.dive(true, false)?,
             "freq-col" | "freq-keys" => self.freq(cmd == "freq-keys")?,
+            "plot" | "plot-all" => self.plot(cmd == "plot-all")?,
             "describe" => {
                 let s = self.sh();
                 let cols: Vec<String> = s.vis().iter().map(|&i| s.cols[i].aliased()).collect();

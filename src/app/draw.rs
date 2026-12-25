@@ -130,13 +130,23 @@ impl<B: Backend> App<B> {
         self.height = h;
         let status_y = h.saturating_sub(1);
         let mut ops: Ops = vec![];
-        self.draw_table(&mut ops, w);
-        let cat_x = self.draw_menu_bar(&mut ops, w);
-        let cursor = self.draw_status(&mut ops, w, status_y);
-        self.draw_history(&mut ops, w, status_y);
-        self.draw_menus(&mut ops, &cat_x, w, h, status_y);
-        let _ = self.term.draw(|f| {
+        let cursor = if self.graph.is_some() {
+            self.draw_status(&mut ops, w, status_y)
+        } else {
+            self.draw_table(&mut ops, w);
+            let cat_x = self.draw_menu_bar(&mut ops, w);
+            let cursor = self.draw_status(&mut ops, w, status_y);
+            self.draw_history(&mut ops, w, status_y);
+            self.draw_menus(&mut ops, &cat_x, w, h, status_y);
+            cursor
+        };
+        let ascii = self.glyphs.hline == crate::app::ASCII.hline;
+        let (term, graph) = (&mut self.term, &self.graph);
+        let _ = term.draw(|f| {
             let area = f.area();
+            if let Some(g) = graph {
+                g.render(f, Rect::new(0, 0, area.width, status_y.min(area.height)), ascii);
+            }
             let buf = f.buffer_mut();
             for (x, y, s, st) in &ops {
                 if *y < area.height && *x < area.width {

@@ -32,6 +32,9 @@ const WHEEL: u64 = 3;
 
 impl<B: Backend> App<B> {
     pub(super) fn mouse(&mut self, m: MouseEvent) {
+        if self.graph.is_some() {
+            return;
+        }
         let (x, y) = (m.column, m.row);
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {

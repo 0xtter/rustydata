@@ -116,6 +116,8 @@ pub const COMMANDS: &[Command] = &[
     any("zEnter", "dive-copy", "open this cell (JSON, struct, list) as a sheet; on a frequency bin or database table: a copy, not a view"),
     any("gEnter", "dive-selected", "on a frequency sheet: open the rows of all selected bins"),
     any("F", "freq-col", "frequency table of this column"),
+    any(".", "plot", "graph this column against the key columns (!): no key: its distribution; a number or date key: points (other keys: one series per value); only text keys: bars"),
+    any("g.", "plot-all", "graph every visible numeric column against the key columns"),
     any("gF", "freq-keys", "frequency table of the key columns"),
     any("I", "describe", "statistics of every column"),
     any("C", "columns-sheet", "list the columns"),

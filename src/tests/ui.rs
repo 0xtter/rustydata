@@ -314,3 +314,48 @@ fn mouse_clicks_and_wheel() {
     t.mouse(M::ScrollDown, 50, 5);
     assert_eq!(t.app.menu, Some(vec![6, 1]));
 }
+
+#[test]
+fn graphs_follow_the_key_columns() {
+    let mut t = T::with_csv("graphs");
+    // no key: the distribution, in bins for a number; q closes it
+    t.goto("amount");
+    t.keys(&["."]);
+    assert!(t.screen().contains("amount: distribution"), "{}", t.screen());
+    assert_eq!(t.app.status, "q or Esc closes the graph");
+    t.keys(&["j"]);
+    assert!(t.app.graph.is_some(), "other keys leave the graph open");
+    t.keys(&["q"]);
+    assert!(t.app.graph.is_none() && t.screen().contains("alice"));
+    // text: its most frequent values
+    t.goto("city");
+    t.keys(&["."]);
+    let s = t.screen();
+    assert!(s.contains("city: distribution") && s.contains("Paris") && s.contains("Lyon"), "{s}");
+    // a text key: bars of the column's aggregator (sum by default) per value
+    t.keys(&["Esc", "!"]);
+    t.goto("amount");
+    t.keys(&["."]);
+    let s = t.screen();
+    assert!(s.contains("sum amount by city") && s.contains("17") && s.contains("Paris"), "{s}");
+    // a number key: points, one series per value of the other key (city)
+    t.keys(&["q"]);
+    t.goto("price");
+    t.keys(&["$"]);
+    t.goto("amount");
+    t.keys(&["!"]);
+    t.goto("price");
+    t.keys(&["."]);
+    let s = t.screen();
+    assert!(s.contains("price by amount") && s.contains("Paris") && s.contains("Lyon"), "{s}");
+    assert!(s.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)), "braille points: {s}");
+    // g.: every numeric column (price only, amount is the key)
+    t.keys(&["q", "g."]);
+    assert!(t.screen().contains("price by amount"), "{}", t.screen());
+    // points need numbers
+    t.keys(&["q"]);
+    t.goto("name");
+    t.keys(&["."]);
+    assert!(t.app.status.contains("name is not a number"), "{}", t.app.status);
+}
+

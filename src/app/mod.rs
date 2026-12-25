@@ -26,6 +26,7 @@ mod files; // opening and saving files
 mod history; // prompt history, kept between runs
 mod line; // the prompt line editor (shell keys) and fuzzy history search
 mod menu; // the menu bar and its submenus
+mod graph; // graphs of columns against the key columns
 mod mouse; // clicks and the wheel
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
@@ -91,6 +92,8 @@ pub struct App<B: Backend> {
     pub(crate) prompt_popup: Option<line::Popup>,
     /// Where the last draw put things, for the mouse.
     pub(crate) geo: Geo,
+    /// A graph shown over the sheet (`.`), until q or Esc.
+    pub(crate) graph: Option<graph::Graph>,
     /// Open menu: [category, index in each open level...].
     pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
@@ -136,6 +139,7 @@ impl<B: Backend> App<B> {
             prompt_line: None,
             prompt_popup: None,
             geo: Geo::default(),
+            graph: None,
             menu: None,
             glyphs: &UNICODE,
             ext_funcs: vec![],
@@ -173,6 +177,13 @@ impl<B: Backend> App<B> {
     }
 
     pub fn key(&mut self, key: &str) {
+        if self.graph.is_some() {
+            if matches!(key, "q" | "Esc" | "^C") {
+                self.graph = None;
+                self.status.clear();
+            }
+            return;
+        }
         if key == "F10" || key == "Bksp" || self.menu_hotkey(key).is_some() {
             self.prefix.clear();
             self.refresh_ext_list();

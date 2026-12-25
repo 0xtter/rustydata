@@ -89,7 +89,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         "Data",
         'd',
         &[
-            Sub("Summaries", &[Cmd("freq-col"), Cmd("freq-keys"), Cmd("describe")]),
+            Sub("Summaries", &[Cmd("freq-col"), Cmd("freq-keys"), Cmd("describe"), Cmd("plot"), Cmd("plot-all")]),
             Sub("Reshape", &[Cmd("pivot"), Cmd("melt"), Cmd("unfurl-col"), Cmd("join")]),
             Sub("Open", &[Cmd("dive"), Cmd("dive-copy"), Cmd("dive-selected")]),
             Sub("SQL", &[Cmd("sql"), Cmd("load-extension")]),
