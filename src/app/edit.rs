@@ -149,7 +149,8 @@ impl<B: Backend> App<B> {
 
     pub(super) fn select(&mut self, value: &str, cond: &str) -> Res<()> {
         let before = self.sh().nsel;
-        let stmt = format!("UPDATE {} SET {} = {value} WHERE {cond};", self.t(), q(SEL));
+        // only rows whose selection changes: rewriting the others costs a pass over a big table
+        let stmt = format!("UPDATE {t} SET {s} = {value} WHERE ({cond}) AND {s} IS DISTINCT FROM ({value});", t = self.t(), s = q(SEL));
         self.bg_exec("selecting", stmt.clone())?;
         self.log(stmt);
         self.changed()?;

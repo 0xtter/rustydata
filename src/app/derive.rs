@@ -509,7 +509,7 @@ impl<B: Backend> App<B> {
         // the keys are expressions over the counted sheet's columns: unqualified, they name its table
         let on: Vec<String> = keys.iter().enumerate().map(|(i, e)| format!("{e} IS NOT DISTINCT FROM f.__f{i}")).collect();
         let stmt = format!(
-            "UPDATE {src} SET {sel} = f.__s FROM (SELECT {}, {sel} AS __s FROM {freq} WHERE {cond}) f WHERE {};",
+            "UPDATE {src} SET {sel} = f.__s FROM (SELECT {}, {sel} AS __s FROM {freq} WHERE {cond}) f WHERE {} AND {sel} IS DISTINCT FROM f.__s;",
             fcols.join(", "),
             on.join(" AND ")
         );
@@ -532,7 +532,7 @@ impl<B: Backend> App<B> {
         };
         let fnames: Vec<String> = (0..names.len()).map(|i| format!("__f{i}")).collect();
         let logged = format!(
-            "UPDATE {src} SET {sel} = f.__s FROM (VALUES {}) f({}, __s) WHERE {};",
+            "UPDATE {src} SET {sel} = f.__s FROM (VALUES {}) f({}, __s) WHERE {} AND {sel} IS DISTINCT FROM f.__s;",
             bins.join(", "),
             fnames.join(", "),
             on.join(" AND ")
