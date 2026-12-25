@@ -309,3 +309,23 @@ fn reopening_a_saved_session_script() {
     let bad = t.file("bad.sql", "CREATE TABLE x AS SELECT 1;");
     assert!(t.app.open(&bad).unwrap_err().contains("end with a query"));
 }
+
+#[test]
+fn bin_selection_replays_without_the_frequency_table() {
+    let mut t = T::with_csv("binsql");
+    t.goto("city");
+    // F, select the first two bins (Lyon, Paris), back to the sheet: its rows are selected
+    t.keys(&["F", "s", "s", "q"]);
+    assert_eq!(t.sheet().nsel, 4);
+    // then a frequency sheet of the selected sheet, like after a manual exploration
+    t.goto("amount");
+    t.keys(&["F"]);
+    let lines = t.sheet().sql_lines();
+    assert!(lines.iter().all(|l| !l.contains("FROM \"t2\"")), "{lines:#?}");
+    let parent = t.app.sheets[0].table.name.clone();
+    // the whole script runs in a fresh DuckDB, the selection included
+    let c = duckdb::Connection::open_in_memory().unwrap();
+    c.execute_batch(&lines.join("\n")).unwrap();
+    let n: i64 = c.query_row(&format!("SELECT count(*) FROM \"{parent}\" WHERE __rd_sel"), [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 4);
+}

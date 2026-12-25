@@ -134,8 +134,18 @@ impl<B: Backend> App<B> {
                     format!("{} WHERE {}{}", s.table.q(), q(SEL), s.table.order())
                 };
                 let select = format!("SELECT {} FROM {from}", cols.join(", "));
-                // Rows as tab-separated text with a header; a column: one value per line.
-                let header = cmd != "syscopy-column";
+                // A column: the values as they are, one per line (pasted SQL must stay SQL, not CSV).
+                if cmd == "syscopy-column" {
+                    let values: Vec<String> = self.bg("copying", move |c| {
+                        let mut st = c.prepare(&format!("SELECT CAST(c AS VARCHAR) FROM ({select}) AS s(c)"))?;
+                        st.query_map([], |r| Ok(r.get::<_, Option<String>>(0)?.unwrap_or_default()))?.collect()
+                    })?;
+                    self.sys_copy(&(values.join("\n") + "\n"))?;
+                    self.msg(format!("copied {} values to the system clipboard", values.len()));
+                    return Ok(true);
+                }
+                // Rows as tab-separated text with a header.
+                let header = true;
                 let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
                 let sql = format!("COPY ({select}) TO {} (FORMAT csv, DELIMITER '\t', HEADER {header})", lit(&tmp.to_string_lossy()));
                 self.bg_exec("copying", sql)?;
@@ -144,7 +154,7 @@ impl<B: Backend> App<B> {
                 let text = text?;
                 let n = text.lines().count().saturating_sub(header as usize);
                 self.sys_copy(&text)?;
-                self.msg(format!("copied {n} {} to the system clipboard", if cmd == "syscopy-column" { "values" } else { "rows" }));
+                self.msg(format!("copied {n} rows to the system clipboard"));
             }
             "delete-row" | "delete-selected" => {
                 let w = self.rows_cond(cmd == "delete-selected");

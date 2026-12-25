@@ -513,11 +513,37 @@ impl<B: Backend> App<B> {
             fcols.join(", "),
             on.join(" AND ")
         );
-        self.bg_exec("selecting rows", stmt.clone())?;
+        // The history gets the bins as values: the frequency table is not in that sheet's script.
+        let types: Vec<String> = names.iter().map(|n| self.sh().cols.iter().find(|c| &c.name == n).map_or("VARCHAR".into(), |c| c.ty.clone())).collect();
+        let row = names.iter().map(|n| format!("CAST({} AS VARCHAR)", q(n))).collect::<Vec<_>>().join(", ");
+        let bins: Vec<String> = {
+            let mut st = self.db.conn.prepare(&format!("SELECT {row}, {sel} FROM {freq} WHERE {cond}")).map_err(err)?;
+            let mut rows = st.query([]).map_err(err)?;
+            let mut out = vec![];
+            while let Some(r) = rows.next().map_err(err)? {
+                let mut v: Vec<String> = (0..names.len())
+                    .map(|i| r.get::<_, Option<String>>(i).map(|x| x.map_or("NULL".into(), |x| format!("CAST({} AS {})", lit(&x), types[i]))))
+                    .collect::<Result<_, _>>()
+                    .map_err(err)?;
+                v.push(r.get::<_, bool>(names.len()).map_err(err)?.to_string());
+                out.push(format!("({})", v.join(", ")));
+            }
+            out
+        };
+        let fnames: Vec<String> = (0..names.len()).map(|i| format!("__f{i}")).collect();
+        let logged = format!(
+            "UPDATE {src} SET {sel} = f.__s FROM (VALUES {}) f({}, __s) WHERE {};",
+            bins.join(", "),
+            fnames.join(", "),
+            on.join(" AND ")
+        );
+        self.bg_exec("selecting rows", stmt)?;
         self.data_gen += 1;
         let n = count_sel(&self.db.conn, &self.sheets[p].table.name).map_err(err)?;
         let s = &mut self.sheets[p];
-        s.history.push(stmt);
+        if !bins.is_empty() {
+            s.history.push(logged);
+        }
         s.nsel = n;
         s.cache = None;
         Ok(Some((s.name.clone(), n)))

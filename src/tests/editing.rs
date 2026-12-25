@@ -123,6 +123,13 @@ fn cell_and_system_clipboard() {
     t.keys(&["gzY"]);
     assert_eq!(read(&out), "3\n7\n");
     assert_eq!(t.app.status, "copied 2 values to the system clipboard");
+    // values as they are: SQL with quotes is not turned into CSV
+    t.goto("name");
+    t.keys(&["gzY"]);
+    assert_eq!(read(&out), "bob\ndave\n");
+    t.keys(&["ge", "say \"hi\"", "Enter", "gzY"]);
+    assert_eq!(read(&out), "say \"hi\"\nsay \"hi\"\n");
+    t.keys(&["U"]);
     // zP / gzP: from the system clipboard, trailing newline dropped
     t.goto("city");
     t.keys(&["zP"]);
