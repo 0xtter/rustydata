@@ -31,7 +31,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
             Sub("Show and hide", &[Cmd("key-col"), Cmd("hide-col"), Cmd("unhide-cols")]),
             Sub(
                 "Edit",
-                &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("extract-regex"), Cmd("capture-regex"), Cmd("freeze-col"), Cmd("freeze-col-replace"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")],
+                &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("extract-regex"), Cmd("capture-regex"), Cmd("split-regex"), Cmd("freeze-col"), Cmd("freeze-col-replace"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")],
             ),
             Sub(
                 "Type and format",

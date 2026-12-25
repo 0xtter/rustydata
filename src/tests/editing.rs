@@ -320,12 +320,17 @@ fn regex_extract_capture_and_replace() {
     assert_eq!(t.strs("price_match"), v(&["200.50", "5.00", "12.25", "3.00", "0.75"]));
     // : one column per capture group, named after a named group
     t.goto("price");
-    t.keys(&[":", r"(\d+)\.(?P<cents>\d+)", "Enter"]);
+    t.keys(&["z;", r"(\d+)\.(?P<cents>\d+)", "Enter"]);
     assert_eq!(t.strs("price_1"), v(&["200", "5", "12", "3", "0"]));
     assert_eq!(t.strs("cents"), v(&["50", "00", "25", "00", "75"]));
     t.goto("price");
-    t.keys(&[":", "abc", "Enter"]);
+    t.keys(&["z;", "abc", "Enter"]);
     assert!(t.app.status.contains("no capture group"), "{}", t.app.status);
+    // : split on a regex, into a list
+    t.goto("price");
+    t.keys(&[":", "[,.]", "Enter"]);
+    assert_eq!(t.strs("price_split")[..2], v(&["[$1, 200, 50]", "[$5, 00]"]));
+    assert_eq!(t.sheet().cols.iter().find(|c| c.name == "price_split").unwrap().ty, "VARCHAR[]");
     // g* : replace in the selected rows only, \1 for a group
     t.goto("city");
     t.keys(&["|", "paris", "Enter"]);

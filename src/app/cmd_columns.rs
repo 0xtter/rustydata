@@ -61,6 +61,10 @@ impl<B: Backend> App<B> {
                 let re = self.ask("extract regex: ", "")?;
                 self.extract_regex(&re, cmd == "capture-regex")?;
             }
+            "split-regex" => {
+                let re = self.ask("split regex: ", "")?;
+                self.split_regex(&re)?;
+            }
             "move-col-left" | "move-col-right" => {
                 let s = self.sh();
                 let vis = s.vis();

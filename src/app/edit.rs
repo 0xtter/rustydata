@@ -379,7 +379,7 @@ impl<B: Backend> App<B> {
 }
 
 impl<B: Backend> App<B> {
-    /// `;`: a column with the part of the cursor column matching `re`; `:` (`groups`): one column
+    /// `;`: a column with the part of the cursor column matching `re`; `z;` (`groups`): one column
     /// per capture group (named after the group when it has a name).
     pub(super) fn extract_regex(&mut self, re: &str, groups: bool) -> Res<()> {
         let c = self.col()?;
@@ -407,6 +407,25 @@ impl<B: Backend> App<B> {
         self.change_cols(|s| {
             let at = at.max(s.cols.iter().filter(|c| c.key).count());
             s.cols.splice(at..at, new);
+            s.cur_col = s.vis().iter().position(|&j| j == at).unwrap_or(s.cur_col);
+        });
+        Ok(())
+    }
+
+    /// `:`: a column with the cursor column split on `re`, as a list.
+    pub(super) fn split_regex(&mut self, re: &str) -> Res<()> {
+        let c = self.col()?;
+        self.db.conn.query_row(&format!("SELECT regexp_split_to_array('', {})", lit(re)), [], |_| Ok(())).map_err(err)?;
+        let mut name = format!("{}_split", c.name);
+        while self.sh().cols.iter().any(|o| o.name.eq_ignore_ascii_case(&name)) {
+            name.push('_');
+        }
+        let e = format!("regexp_split_to_array(CAST({} AS VARCHAR), {})", c.expr(), lit(re));
+        let col = Column { name, src: Src::Expr(e), ty: "VARCHAR[]".into(), ..Column::base("", "") };
+        let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
+        self.change_cols(|s| {
+            let at = at.max(s.cols.iter().filter(|c| c.key).count());
+            s.cols.insert(at, col);
             s.cur_col = s.vis().iter().position(|&j| j == at).unwrap_or(s.cur_col);
         });
         Ok(())
