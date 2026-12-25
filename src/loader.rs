@@ -140,7 +140,16 @@ impl Loader for Attach {
         let mode = if self.ty == Some("quack") { "" } else { "READ_ONLY" };
         let opts = [mode.to_string(), ty, more].concat();
         let attach = format!("ATTACH {} AS {} ({});", lit(path), q(&alias), opts.trim_start_matches(", "));
-        conn.execute_batch(&attach).map_err(|e| e.to_string())?;
+        conn.execute_batch(&attach).map_err(|e| {
+            let e = e.to_string();
+            // a server on another DuckDB version answers a bare HTTP 500
+            if self.ty == Some("quack") && e.contains("HTTP 500") {
+                let v: String = conn.query_row("SELECT version()", [], |r| r.get(0)).unwrap_or_default();
+                format!("{e}\nthe quack server may run another DuckDB version: client and server need the same one (rustydata has DuckDB {v})")
+            } else {
+                e
+            }
+        })?;
         let list = format!(
             "(SELECT database_name AS database, schema_name AS schema, table_name AS name, 'table' AS type, \
                estimated_size AS rows, column_count AS columns FROM duckdb_tables() WHERE database_name = {a} \
