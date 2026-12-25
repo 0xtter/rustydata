@@ -31,7 +31,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
             Sub("Show and hide", &[Cmd("key-col"), Cmd("hide-col"), Cmd("unhide-cols")]),
             Sub(
                 "Edit",
-                &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("freeze-col"), Cmd("freeze-col-replace"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")],
+                &[Cmd("rename-col"), Cmd("add-col-expr"), Cmd("extract-regex"), Cmd("capture-regex"), Cmd("freeze-col"), Cmd("freeze-col-replace"), Cmd("move-col-left"), Cmd("move-col-right"), Cmd("expand-col")],
             ),
             Sub(
                 "Type and format",
@@ -45,7 +45,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         "Row",
         'r',
         &[
-            Sub("Edit", &[Cmd("edit-cell"), Cmd("edit-selected"), Cmd("add-row"), Cmd("add-rows"), Cmd("delete-row"), Cmd("delete-selected")]),
+            Sub("Edit", &[Cmd("edit-cell"), Cmd("edit-selected"), Cmd("subst-regex"), Cmd("subst-regex-all"), Cmd("add-row"), Cmd("add-rows"), Cmd("delete-row"), Cmd("delete-selected")]),
             Sub(
                 "Clipboard",
                 &[Cmd("yank-row"), Cmd("yank-selected"), Cmd("yank-cell"), Cmd("paste-after"), Cmd("paste-before"), Cmd("paste-cell"), Cmd("paste-cell-selected")],
@@ -96,7 +96,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         ],
     ),
     ("Sheet", 't', &[Cmd("toggle-multiline"), Cmd("columns-sheet"), Cmd("sheets-sheet"), Cmd("show-sql"), Cmd("undo"), Cmd("info")]),
-    ("Help", 'h', &[Cmd("command-palette"), Cmd("help")]),
+    ("Help", 'h', &[Cmd("command-palette"), Cmd("function-palette"), Cmd("help")]),
 ];
 
 #[derive(Clone)]

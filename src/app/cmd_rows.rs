@@ -84,6 +84,11 @@ impl<B: Backend> App<B> {
                 let v = self.ask_value(&format!("{}: ", c.name), old.as_deref().unwrap_or(""))?;
                 self.set_current_cell(Some(v))?;
             }
+            "subst-regex" | "subst-regex-all" => {
+                let re = self.ask("replace regex: ", "")?;
+                let with = self.ask("replace with: ", "")?;
+                self.subst_regex(&re, &with, cmd == "subst-regex-all")?;
+            }
             "edit-selected" => {
                 let (c, _) = self.editable_col()?;
                 if self.sh().nsel == 0 {

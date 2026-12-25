@@ -100,6 +100,7 @@ pub fn keyname(k: &KeyEvent) -> Option<String> {
         KeyCode::Char(c) if alt => format!("M-{c}"),
         KeyCode::Char(c) if ctrl => format!("^{}", c.to_ascii_uppercase()),
         // a name: keys in the command table are separated by spaces
+        KeyCode::Char(' ') if shift => "S-Space".into(),
         KeyCode::Char(' ') => "Space".into(),
         KeyCode::Char(c) => c.to_string(),
         KeyCode::Enter => "Enter".into(),

@@ -28,6 +28,12 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Queries from the command line**: `rustydata -q "FROM 's3://b/*.parquet' WHERE status >= 500"` opens
   the result as a sheet; `-q` is repeatable, and a statement (`ATTACH`, `SET`, `CREATE SECRET`) runs first.
 - **Command palette**: `Space`, then a few letters of a command's name or description; `Enter` runs it.
+- **Function palette**: `Shift+Space` (or `g Space`) does the same over every DuckDB function: a scalar one
+  becomes a new column on the cursor column, an aggregate or table function a query. Most terminals send
+  `Shift+Space` as a plain space; in kitty, add `map shift+space send_text all \x1b[32;2u` to `kitty.conf`.
+- **Regex**: `;` adds a column with the part of the cursor column matching a regex, `:` one column per capture
+  group (`(?P<name>...)` names it); `g*` replaces a regex in the selected rows (`\1` for a group), `gz*` in
+  every visible column.
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
   Entries with `›` open a submenu (`Enter` or `→`; `←` goes back). The **Ext** menu groups the
   loaded extensions' functions by extension, then by DuckDB's function category.

@@ -57,6 +57,10 @@ impl<B: Backend> App<B> {
                 let e = self.ask("new column = (SQL expression) ", "")?;
                 self.add_col_expr(e)?;
             }
+            "extract-regex" | "capture-regex" => {
+                let re = self.ask("extract regex: ", "")?;
+                self.extract_regex(&re, cmd == "capture-regex")?;
+            }
             "move-col-left" | "move-col-right" => {
                 let s = self.sh();
                 let vis = s.vis();

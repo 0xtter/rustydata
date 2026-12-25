@@ -376,3 +376,115 @@ impl<B: Backend> App<B> {
         Ok(())
     }
 }
+
+impl<B: Backend> App<B> {
+    /// `;`: a column with the part of the cursor column matching `re`; `:` (`groups`): one column
+    /// per capture group (named after the group when it has a name).
+    pub(super) fn extract_regex(&mut self, re: &str, groups: bool) -> Res<()> {
+        let c = self.col()?;
+        // an invalid regex fails here, with DuckDB's message
+        self.db.conn.query_row(&format!("SELECT regexp_extract('', {})", lit(re)), [], |_| Ok(())).map_err(err)?;
+        let text = format!("CAST({} AS VARCHAR)", c.expr());
+        let parts: Vec<(String, usize)> = if groups {
+            let g = capture_groups(re);
+            if g.is_empty() {
+                return Err("no capture group in the regex: use ( ) around the parts to extract".into());
+            }
+            g.into_iter().enumerate().map(|(i, n)| (n.unwrap_or_else(|| format!("{}_{}", c.name, i + 1)), i + 1)).collect()
+        } else {
+            vec![(format!("{}_match", c.name), 0)]
+        };
+        let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
+        let mut new = vec![];
+        for (mut name, group) in parts {
+            while self.sh().cols.iter().chain(&new).any(|o: &Column| o.name.eq_ignore_ascii_case(&name)) {
+                name.push('_');
+            }
+            let e = format!("regexp_extract({text}, {}, {group})", lit(re));
+            new.push(Column { name, src: Src::Expr(e), ty: "VARCHAR".into(), ..Column::base("", "") });
+        }
+        self.change_cols(|s| {
+            let at = at.max(s.cols.iter().filter(|c| c.key).count());
+            s.cols.splice(at..at, new);
+            s.cur_col = s.vis().iter().position(|&j| j == at).unwrap_or(s.cur_col);
+        });
+        Ok(())
+    }
+
+    /// `g*` / `gz*`: replaces every match of `re` by `with` (\1 for a group) in the selected rows,
+    /// in the cursor column or in every visible column that can be edited.
+    pub(super) fn subst_regex(&mut self, re: &str, with: &str, all: bool) -> Res<()> {
+        if self.sh().nsel == 0 {
+            return Err("no rows selected".into());
+        }
+        let cols: Vec<Column> = if all {
+            let s = self.sh();
+            s.vis().iter().map(|&i| s.cols[i].clone()).filter(|c| matches!(c.src, Src::Base(_))).collect()
+        } else {
+            vec![self.editable_col()?.0]
+        };
+        if cols.is_empty() {
+            return Err("no visible column can be edited (computed columns can't)".into());
+        }
+        // the value goes back to the column's type: a result that does not fit is an error, not a NULL
+        let set: Vec<String> = cols
+            .iter()
+            .map(|c| {
+                let Src::Base(b) = &c.src else { unreachable!() };
+                let b = q(b);
+                let new = format!("regexp_replace(CAST({b} AS VARCHAR), {}, {}, 'g')", lit(re), lit(with));
+                format!("CASE WHEN {} THEN CAST({new} AS {}) ELSE {b} END AS {b}", q(SEL), c.ty)
+            })
+            .collect();
+        let sql = format!("SELECT * REPLACE ({}) FROM {} ORDER BY rowid", set.join(", "), self.t());
+        self.replace_table("replacing", sql)
+    }
+}
+
+/// The capture groups of a regex, in order: Some(name) for a named one, `(?P<name>...)` or
+/// `(?<name>...)`. Skips escaped parentheses, character classes and `(?:...)`-like groups.
+fn capture_groups(re: &str) -> Vec<Option<String>> {
+    let c: Vec<char> = re.chars().collect();
+    let (mut out, mut i, mut class) = (vec![], 0, false);
+    while i < c.len() {
+        match c[i] {
+            '\\' => i += 1,
+            '[' if !class => {
+                class = true;
+                // a ] right after [ or [^ is a literal
+                if c.get(i + 1) == Some(&'^') {
+                    i += 1;
+                }
+                if c.get(i + 1) == Some(&']') {
+                    i += 1;
+                }
+            }
+            ']' if class => class = false,
+            '(' if !class => {
+                if c.get(i + 1) != Some(&'?') {
+                    out.push(None);
+                } else {
+                    let rest: String = c[i + 2..].iter().collect();
+                    let named = rest.strip_prefix("P<").or_else(|| rest.strip_prefix('<'));
+                    if let Some(n) = named.and_then(|r| r.split_once('>')).map(|(n, _)| n.to_string()) {
+                        out.push(Some(n));
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn capture_groups() {
+        let g = super::capture_groups;
+        assert_eq!(g(r"(\d+)-(?P<m>\d+)-(?<d>\d+)"), [None, Some("m".into()), Some("d".into())]);
+        assert_eq!(g(r"\((a)\)[(]x(?:y)[^]()](z)"), [None, None]);
+        assert!(g("abc").is_empty());
+    }
+}

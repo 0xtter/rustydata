@@ -303,3 +303,48 @@ fn undo_keeps_a_bounded_amount_of_old_tables() {
     t.keys(&["^g"]);
     assert!(t.app.status.contains("0 undo steps") && t.app.status.contains("working database:"), "{}", t.app.status);
 }
+
+#[test]
+fn regex_extract_capture_and_replace() {
+    let mut t = T::with_csv("regex");
+    // ; : the matching part, in a new column after the cursor
+    t.goto("price");
+    t.keys(&[";", r"\d+\.\d+", "Enter"]);
+    assert_eq!(t.strs("price_match"), v(&["200.50", "5.00", "12.25", "3.00", "0.75"]));
+    // : one column per capture group, named after a named group
+    t.goto("price");
+    t.keys(&[":", r"(\d+)\.(?P<cents>\d+)", "Enter"]);
+    assert_eq!(t.strs("price_1"), v(&["200", "5", "12", "3", "0"]));
+    assert_eq!(t.strs("cents"), v(&["50", "00", "25", "00", "75"]));
+    t.goto("price");
+    t.keys(&[":", "abc", "Enter"]);
+    assert!(t.app.status.contains("no capture group"), "{}", t.app.status);
+    // g* : replace in the selected rows only, \1 for a group
+    t.goto("city");
+    t.keys(&["|", "paris", "Enter"]);
+    t.keys(&["g*", "(P)aris", "Enter", r"\1-town", "Enter"]);
+    assert_eq!(t.strs("city"), v(&["P-town", "Lyon", "P-town", "NULL", "Lyon"]));
+    // an integer column stays an integer
+    t.goto("amount");
+    t.keys(&["g*", "0", "Enter", "", "Enter"]);
+    assert_eq!(t.strs("amount"), v(&["1", "3", "7", "7", "1"]));
+    assert_eq!(t.sheet().cols.iter().find(|c| c.name == "amount").unwrap().ty, "BIGINT");
+    // gz* : every visible column that can be edited (computed ones are left alone)
+    t.keys(&["gz*", "e", "Enter", "E", "Enter"]);
+    assert_eq!(t.strs("name"), v(&["alicE", "bob", "carol", "dave", "eve"]));
+    assert_eq!(t.strs("price_match"), v(&["200.50", "5.00", "12.25", "3.00", "0.75"]));
+    t.keys(&["U"]);
+    assert_eq!(t.strs("name"), v(&["alice", "bob", "carol", "dave", "eve"]));
+}
+
+#[test]
+fn function_palette() {
+    let mut t = T::with_csv("functions");
+    t.goto("city");
+    // Shift+Space (or g Space): pick a DuckDB function, its call on the column is prefilled
+    t.keys(&["S-Space", "upper", "Enter", "Enter"]);
+    assert_eq!(t.strs("upper(\"city\")"), v(&["PARIS", "LYON", "PARIS", "NULL", "LYON"]));
+    t.goto("name");
+    t.keys(&["g", " ", "length", "Enter", "Enter"]);
+    assert_eq!(t.strs("length(\"name\")"), v(&["5", "3", "5", "4", "3"]));
+}

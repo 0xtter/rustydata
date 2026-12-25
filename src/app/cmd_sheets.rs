@@ -133,6 +133,32 @@ impl<B: Backend> App<B> {
                     }
                 }
             }
+            "function-palette" => {
+                let sql = "SELECT function_name, function_type, bool_or(coalesce(len(parameters), 0) > 0), \
+                             coalesce(max(description), ''), coalesce(max(extension_name), '') \
+                           FROM duckdb_functions() \
+                           WHERE database_name = 'system' AND schema_name = 'main' \
+                             AND function_type IN ('scalar', 'aggregate', 'macro', 'table', 'table_macro') \
+                             AND NOT starts_with(function_name, '__') \
+                           GROUP BY 1, 2 ORDER BY 1, 2";
+                let funcs: Vec<(String, String, bool, String, String)> = {
+                    let mut st = self.db.conn.prepare(sql).map_err(err)?;
+                    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
+                };
+                let width = funcs.iter().map(|f| f.0.chars().count()).max().unwrap_or(0).min(30);
+                let items: Vec<String> = funcs
+                    .iter()
+                    .map(|(n, ty, _, d, ext)| {
+                        let ext = if ext.is_empty() { String::new() } else { format!(" [{ext}]") };
+                        format!("{n:<width$}  {ty:<9}  {}{ext}", d.replace('\n', " "))
+                    })
+                    .collect();
+                if let Some(i) = self.pick("function: ", &items) {
+                    let (n, ty, args, ..) = &funcs[i];
+                    let (n, ty, args) = (n.clone(), ty.clone(), *args);
+                    self.use_function(&n, &ty, args)?;
+                }
+            }
             "help" => {
                 let rows: Vec<Vec<String>> = COMMANDS.iter().map(|c| vec![c.keys.into(), c.name.into(), c.help.into()]).collect();
                 let select = values_select(&["keys", "command", "description"], &rows);

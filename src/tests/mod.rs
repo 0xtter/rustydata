@@ -80,6 +80,7 @@ impl T {
             let shifted = match *tok {
                 "S-Left" => Some(KeyCode::Left),
                 "S-Right" => Some(KeyCode::Right),
+                "S-Space" => Some(KeyCode::Char(' ')),
                 _ => None,
             };
             let mut q = self.input.borrow_mut();

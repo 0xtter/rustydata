@@ -30,7 +30,7 @@ fn menu_runs_commands() {
     assert_eq!(t.app.menu, None);
     assert_eq!(t.strs("amount"), v(&["10", "7", "7", "3", "1"]));
     // F10, wrap left to Help, run it
-    t.keys(&["F10", "Left", "Down", "Enter"]); // Help: the palette, then the list of commands
+    t.keys(&["F10", "Left", "Down", "Down", "Enter"]); // Help: the two palettes, then the list of commands
     assert_eq!(t.sheet().name, "help");
     t.keys(&["q", "F10", "Right", "Esc", "j"]);
     assert_eq!(t.app.menu, None);
