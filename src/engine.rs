@@ -192,11 +192,13 @@ pub struct Column {
     pub aggs: Vec<String>,
     /// Display format: strftime for dates and times, printf for numbers. None: the default.
     pub format: Option<String>,
+    /// Made by `(` from the column with this expression: `)` folds it back.
+    pub expanded_from: Option<String>,
 }
 
 impl Column {
     pub fn base(name: &str, ty: &str) -> Column {
-        Column { name: name.into(), src: Src::Base(name.into()), ty: ty.into(), cast: None, width: 0, hidden: false, key: false, aggs: vec![], format: None }
+        Column { name: name.into(), src: Src::Base(name.into()), ty: ty.into(), cast: None, width: 0, hidden: false, key: false, aggs: vec![], format: None, expanded_from: None }
     }
 
     pub fn raw(&self) -> String {

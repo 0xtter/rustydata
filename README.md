@@ -80,7 +80,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   of a list or JSON array (`<col>_item`), or per key of a JSON object or struct (`<col>_key`,
   `<col>_value`), the other columns repeated.
 - **JSON**: `(` expands a JSON column (or text holding JSON, a struct, a list) into one column per key
-  or array position; repeat on the new columns to go deeper. `zEnter` opens the cursor cell as a sheet:
+  or array position; repeat on the new columns to go deeper, `)` folds a level back. `zEnter` opens the cursor cell as a sheet:
   an object as key/value rows, an array as one row per element.
 - **Clipboard**: `y`/`gy` copy rows, `zy` a cell; `p`/`P` paste rows, `zp` a cell,
   `gzp` into the selected rows. System clipboard: `Y` row, `gY` selected rows (tab-separated with

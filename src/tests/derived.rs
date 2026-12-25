@@ -411,3 +411,38 @@ fn list_of_structs_expands_and_unfurls() {
     t.keys(&["zM"]);
     assert_eq!(t.sheet().nrows, 3);
 }
+
+#[test]
+fn collapse_folds_expanded_columns_back() {
+    let mut t = T::new("collapse");
+    let p = t.file(
+        "e.jsonl",
+        "{\"id\": 1, \"projects\": [{\"project_id\": \"P11\", \"name\": \"One\"}, {\"project_id\": \"P12\", \"name\": \"Two\"}]}\n\
+         {\"id\": 2, \"projects\": [{\"project_id\": \"P21\", \"name\": \"Three\"}]}\n",
+    );
+    t.app.open(&p).unwrap();
+    t.goto("projects");
+    t.keys(&["("]);
+    t.goto("projects[1]");
+    t.keys(&["("]);
+    assert_eq!(t.names(), v(&["id", "projects[1].project_id", "projects[1].name", "projects[2]"]));
+    // renamed: still found by what it is made of, not by its name
+    t.goto("projects[1].name");
+    t.keys(&["^", "^u", "pname", "Enter"]);
+    // ) folds one level: back to projects[1], next to projects[2]
+    t.keys(&[")"]);
+    assert_eq!(t.names(), v(&["id", "projects[1]", "projects[2]"]));
+    assert_eq!(t.names()[t.sheet().cur_col], "projects[1]");
+    // again on the expanded level, with the deeper one expanded: everything goes back to projects
+    t.keys(&["("]);
+    t.goto("projects[2]");
+    t.keys(&[")"]);
+    assert_eq!(t.names(), v(&["id", "projects"]));
+    assert_eq!(t.strs("id"), v(&["1", "2"]));
+    // U brings the expansion back; ) on a column ( did not make is an error
+    t.keys(&["U"]);
+    assert_eq!(t.names().len(), 4);
+    t.goto("id");
+    t.keys(&[")"]);
+    assert!(t.app.status.contains("nothing to collapse"), "{}", t.app.status);
+}

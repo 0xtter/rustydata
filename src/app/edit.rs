@@ -265,7 +265,34 @@ impl<B: Backend> App<B> {
             let key = s.cols[i].key;
             for (k, mut col) in new.into_iter().enumerate() {
                 col.key = key;
+                col.expanded_from = Some(e.clone());
                 s.cols.insert(i + 1 + k, col);
+            }
+        });
+        Ok(())
+    }
+
+    /// `)`: removes the columns `(` made next to the cursor one (and those expanded from them),
+    /// and shows the column they came from again.
+    pub(super) fn collapse(&mut self) -> Res<()> {
+        let from = self.col()?.expanded_from.ok_or("not a column made by ( : nothing to collapse")?;
+        let s = self.sh();
+        let Some(src) = s.cols.iter().position(|c| c.expr() == from) else { return Err("the column it was expanded from is gone".into()) };
+        // the expressions of the columns to remove, growing with what was expanded out of them
+        let mut gone = vec![from];
+        loop {
+            let more: Vec<String> = s.cols.iter().filter(|c| c.expanded_from.as_ref().is_some_and(|f| gone.contains(f)) && !gone.contains(&c.expr())).map(|c| c.expr()).collect();
+            if more.is_empty() {
+                break;
+            }
+            gone.extend(more);
+        }
+        let src_name = s.cols[src].name.clone();
+        self.change_cols(|s| {
+            s.cols.retain(|c| !c.expanded_from.as_ref().is_some_and(|f| gone.contains(f)));
+            if let Some(j) = s.cols.iter().position(|c| c.name == src_name) {
+                s.cols[j].hidden = false;
+                s.cur_col = s.vis().iter().position(|&v| v == j).unwrap_or(s.cur_col);
             }
         });
         Ok(())

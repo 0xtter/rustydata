@@ -96,6 +96,7 @@ impl<B: Backend> App<B> {
                 });
             }
             "expand-col" => self.expand()?,
+            "collapse-col" => self.collapse()?,
             "freeze-col" => self.freeze_col(false)?,
             "freeze-col-replace" => self.freeze_col(true)?,
             "set-format" => {

@@ -63,6 +63,7 @@ pub const COMMANDS: &[Command] = &[
     any("z~", "type-reset", "restore the type DuckDB detected"),
     any("zf", "set-format", "set how this column is shown: strftime for dates (%Y-%m-%d %H:%M:%S), printf for numbers (%.2f)"),
     any("(", "expand-col", "expand a JSON, struct or list column into columns"),
+    any(")", "collapse-col", "fold the columns made by ( back into the column they came from"),
     table("'", "freeze-col", "add a frozen copy of this column: its values computed once and stored (editable)"),
     table("z'", "freeze-col-replace", "replace this column by its frozen values (computed once, then editable)"),
     any("+", "add-aggregator", "add or remove an aggregator on this column (used by F and W)"),
