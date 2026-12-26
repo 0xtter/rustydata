@@ -338,8 +338,12 @@ fn graphs_follow_the_key_columns() {
     t.keys(&["."]);
     let s = t.screen();
     assert!(s.contains("sum amount by city") && s.contains("17") && s.contains("Paris"), "{s}");
+    // several aggregators on the column: one series each (Paris: mean 8.5, max 10)
+    t.keys(&["q", "+", "mean", "Enter", "+", "max", "Enter", "."]);
+    let s = t.screen();
+    assert!(s.contains("mean amount, max amount by city") && s.contains("8.50") && s.contains("10"), "{s}");
+    t.keys(&["q", "+", "mean", "Enter", "+", "max", "Enter"]);
     // a number key: points, one series per value of the other key (city)
-    t.keys(&["q"]);
     t.goto("price");
     t.keys(&["$"]);
     t.goto("amount");

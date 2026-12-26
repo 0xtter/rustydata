@@ -40,7 +40,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   `Shift+Space` as a plain space; in kitty, add `map shift+space send_text all \x1b[32;2u` to `kitty.conf`.
 - **Graphs**: `.` graphs the cursor column against the key columns (`!`): no key, its distribution (bins
   for numbers and dates, most frequent values for text); a number or date key, points (x: the key; the other
-  keys give one colored series per value); only text keys, bars of the column's aggregator (`+`, sum by
+  keys give one colored series per value); only text keys, bars of the column's aggregators (`+`, one series each; sum by
   default) per value. `g.` does it for every visible numeric column. `q` or `Esc` closes the graph.
 - **Regex**: `;` adds a column with the part of the cursor column matching a regex, `z;` one column per capture
   group (`(?P<name>...)` names it), `:` the column split on a regex (a list: `zM` unfurls it into rows); `g*` replaces a regex in the selected rows (`\1` for a group), `gz*` in

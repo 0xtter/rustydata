@@ -43,10 +43,18 @@ fn fmt_num(v: f64) -> String {
     if v.fract() == 0.0 && v.abs() < 1e15 { format!("{v:.0}") } else { format!("{v:.2}") }
 }
 
-/// The aggregator a bar shows for `c`: its first one that gives a number, else sum (count for text).
-fn bar_agg(c: &Column) -> String {
+/// The aggregators bars show for `c`, one series each: those it has that give a number, else sum
+/// (count for text).
+fn bar_aggs(c: &Column) -> Vec<String> {
     let numeric = ["sum", "mean", "min", "max", "count", "distinct", "median", "stdev"];
-    c.aggs.iter().find(|a| numeric.contains(&a.as_str())).cloned().unwrap_or_else(|| if c.kind().numeric() { "sum".into() } else { "count".into() })
+    let set: Vec<String> = c.aggs.iter().filter(|a| numeric.contains(&a.as_str())).cloned().collect();
+    if !set.is_empty() {
+        set
+    } else if c.kind().numeric() {
+        vec!["sum".into()]
+    } else {
+        vec!["count".into()]
+    }
 }
 
 impl<B: Backend> App<B> {
@@ -178,10 +186,11 @@ impl<B: Backend> App<B> {
     fn bars(&mut self, ys: &[Column], cats: &[Column], cat: &str, t: &str) -> Res<Graph> {
         let aggs: Vec<(String, String)> = ys
             .iter()
-            .map(|y| {
-                let a = bar_agg(y);
-                let e = agg_sql(&a, &y.expr()).unwrap_or_else(|| format!("count({})", y.expr()));
-                (format!("{a} {}", y.name), format!("CAST({e} AS DOUBLE)"))
+            .flat_map(|y| {
+                bar_aggs(y).into_iter().map(|a| {
+                    let e = agg_sql(&a, &y.expr()).unwrap_or_else(|| format!("count({})", y.expr()));
+                    (format!("{a} {}", y.name), format!("CAST({e} AS DOUBLE)"))
+                })
             })
             .collect();
         let sel: Vec<&str> = aggs.iter().map(|a| a.1.as_str()).collect();
