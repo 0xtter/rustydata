@@ -28,6 +28,7 @@ mod line; // the prompt line editor (shell keys) and fuzzy history search
 mod menu; // the menu bar and its submenus
 mod graph; // graphs of columns against the key columns
 mod mouse; // clicks and the wheel
+mod options; // settings lists (save, copy, open, graph, regex)
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
 mod sqlparse; // column names in user SQL (DuckDB's parser), splitting scripts
@@ -96,6 +97,10 @@ pub struct App<B: Backend> {
     pub user_keys: Vec<(String, &'static str)>,
     /// A graph shown over the sheet (`.`), until q or Esc.
     pub(crate) graph: Option<graph::Graph>,
+    /// Graph settings (`z.`), kept for the session.
+    pub(crate) graph_opts: graph::GraphOpts,
+    /// How every regex command matches (`z/`), kept for the session.
+    pub(crate) re_opts: options::RegexOpts,
     /// Open menu: [category, index in each open level...].
     pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
@@ -142,6 +147,8 @@ impl<B: Backend> App<B> {
             prompt_popup: None,
             geo: Geo::default(),
             graph: None,
+            graph_opts: Default::default(),
+            re_opts: Default::default(),
             user_keys: vec![],
             menu: None,
             glyphs: &UNICODE,

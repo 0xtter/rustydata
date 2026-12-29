@@ -26,13 +26,15 @@ impl<B: Backend> App<B> {
             "unselect-all" => self.select("false", "true")?,
             "toggle-all" => self.select(&format!("NOT {}", q(SEL)), "true")?,
             "select-regex" | "unselect-regex" | "select-regex-all" | "unselect-regex-all" => {
-                let re = self.ask(if cmd.starts_with("un") { "unselect regex: " } else { "select regex: " }, "")?;
+                let what = if cmd.starts_with("un") { "unselect" } else { "select" };
+                let re = self.ask(&format!("{what} regex{}: ", self.re_opts.tag()), "")?;
                 let cols: Vec<Column> = if cmd.ends_with("all") {
                     self.sh().vis().iter().map(|&i| self.sh().cols[i].clone()).collect()
                 } else {
                     vec![self.col()?]
                 };
-                let cond: Vec<String> = cols.iter().map(|c| format!("regexp_matches(CAST({} AS VARCHAR), {}, 'i')", c.expr(), lit(&re))).collect();
+                let (p, o) = self.re_opts.sql(&re, true, "");
+                let cond: Vec<String> = cols.iter().map(|c| format!("regexp_matches(CAST({} AS VARCHAR), {p}, {o})", c.expr())).collect();
                 if cond.is_empty() {
                     return Err("no visible column".into());
                 }
@@ -85,7 +87,8 @@ impl<B: Backend> App<B> {
                 self.set_current_cell(Some(v))?;
             }
             "subst-regex" | "subst-regex-all" => {
-                let v = self.prompt_fields(&[("replace regex: ", ""), ("with (Tab): ", "")]).ok_or(CANCELLED)?;
+                let label = format!("replace regex{}: ", self.re_opts.tag());
+                let v = self.prompt_fields(&[(&label, ""), ("with (Tab): ", "")]).ok_or(CANCELLED)?;
                 self.subst_regex(&v[0], &v[1], cmd == "subst-regex-all")?;
             }
             "edit-selected" => {
@@ -145,15 +148,10 @@ impl<B: Backend> App<B> {
                 }
                 // the settings in a list; Enter right away copies tab-separated with a header
                 let mut fields = vec![("format".to_string(), "tsv".to_string())];
-                super::files::clip_fields(&mut fields);
-                self.options_form("copy options: ", "copy", &mut fields, super::files::clip_fields, "(none)")?;
+                super::options::clip_fields(&mut fields);
+                self.options_form("copy options: ", "copy", &mut fields, super::options::clip_fields, "(none)")?;
                 let format = fields[0].1.clone();
-                let opts = match format.as_str() {
-                    "md" => "md".into(),
-                    "json" => super::files::opts_of(Some("FORMAT json, ARRAY true"), &fields[1..]),
-                    _ => super::files::opts_of(None, &fields[1..]),
-                };
-                let (text, n) = self.rows_text(select, &opts)?;
+                let (text, n) = self.rows_text(select, super::options::clip_opts(&fields))?;
                 self.sys_copy(&text)?;
                 self.msg(format!("copied {n} rows to the system clipboard ({format})"));
             }

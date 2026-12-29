@@ -34,9 +34,10 @@ impl<B: Backend> App<B> {
                 let n = self.ask_num("go to column: ")?;
                 self.shm().cur_col = n as usize;
             }
+            "regex-options" => self.regex_form()?,
             "go-col-regex" => {
-                let re = self.ask("column name regex: ", "")?;
-                let re = regex::RegexBuilder::new(&re).case_insensitive(true).build().map_err(err)?;
+                let re = self.ask(&format!("column name regex{}: ", self.re_opts.tag()), "")?;
+                let re = self.re_opts.rust(&re, true)?;
                 let s = self.sh();
                 let vis = s.vis();
                 let n = vis.len();
@@ -61,13 +62,14 @@ impl<B: Backend> App<B> {
             "go-prev-selected" => self.find(q(SEL), false)?,
             "go-next-selected" => self.find(q(SEL), true)?,
             "search-col" | "search-col-back" | "search-all" | "search-all-back" => {
-                let re = self.ask("search regex: ", "")?;
+                let re = self.ask(&format!("search regex{}: ", self.re_opts.tag()), "")?;
                 let cols: Vec<Column> = if cmd.starts_with("search-all") {
                     self.sh().vis().iter().map(|&i| self.sh().cols[i].clone()).collect()
                 } else {
                     vec![self.col()?]
                 };
-                let cond = cols.iter().map(|c| format!("regexp_matches(CAST({} AS VARCHAR), {}, 'i')", c.expr(), lit(&re))).collect::<Vec<_>>();
+                let (p, o) = self.re_opts.sql(&re, true, "");
+                let cond = cols.iter().map(|c| format!("regexp_matches(CAST({} AS VARCHAR), {p}, {o})", c.expr())).collect::<Vec<_>>();
                 if cond.is_empty() {
                     return Err("no visible column".into());
                 }

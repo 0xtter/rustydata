@@ -372,3 +372,31 @@ fn function_palette() {
     t.keys(&["g", " ", "length", "Enter", "Enter"]);
     assert_eq!(t.strs("length(\"name\")"), v(&["5", "3", "5", "4", "3"]));
 }
+
+#[test]
+fn regex_settings_apply_to_every_regex_command() {
+    let mut t = T::with_csv("resettings");
+    t.goto("city");
+    // z/: case "match": select no longer ignores case; the prompt shows it
+    t.keys(&["z/", "Up", "Enter", "match", "Enter", "use", "Enter"]);
+    assert_eq!(t.app.status, "regexes: (c)");
+    t.keys(&["|", "paris", "Enter"]);
+    assert_eq!(t.sheet().nsel, 0);
+    t.keys(&["|", "Paris", "Enter"]);
+    assert_eq!(t.sheet().nsel, 2);
+    // case "ignore": extract (which matches case by default) finds PARIS too
+    t.keys(&["z/", "Up", "Enter", "ignore", "Enter", "use", "Enter", ";", "PARIS", "Enter"]);
+    assert_eq!(t.strs("city_match"), v(&["Paris", "", "Paris", "NULL", ""]));
+    // literal text: "$5" is that text, not end of text then 5
+    t.goto("price");
+    t.keys(&["gu", "|", "$5", "Enter"]);
+    assert_eq!(t.sheet().nsel, 0);
+    t.keys(&["z/", "literal", "Enter", "true", "Enter", "use", "Enter", "|", "$5", "Enter"]);
+    assert_eq!(t.sheet().nsel, 1);
+    // column names too (Rust regex): a literal "." is in no name, the cursor stays
+    t.goto("name");
+    t.keys(&["c", ".", "Enter"]);
+    assert_eq!(t.sheet().cur_col, 0, "{}", t.app.status);
+    t.keys(&["z/", "literal", "Enter", "false", "Enter", "use", "Enter", "c", ".", "Enter"]);
+    assert_eq!(t.sheet().cur_col, 1, "a regex \".\": the next column");
+}

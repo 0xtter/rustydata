@@ -58,11 +58,11 @@ impl<B: Backend> App<B> {
                 self.add_col_expr(e)?;
             }
             "extract-regex" | "capture-regex" => {
-                let re = self.ask("extract regex: ", "")?;
+                let re = self.ask(&format!("extract regex{}: ", self.re_opts.tag()), "")?;
                 self.extract_regex(&re, cmd == "capture-regex")?;
             }
             "split-regex" => {
-                let re = self.ask("split regex: ", "")?;
+                let re = self.ask(&format!("split regex{}: ", self.re_opts.tag()), "")?;
                 self.split_regex(&re)?;
             }
             "move-col-left" | "move-col-right" => {

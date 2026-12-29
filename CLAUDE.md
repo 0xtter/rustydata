@@ -47,6 +47,7 @@ Invariants that everything relies on:
    `cmd_sheets.rs`; larger logic as a method in the topic file.
 4. A prompt asks with `ask(label, init)`: give the label a kind in `history::history_key` (or use
    `ask_value` for a cell value, whose label names a column).
+   Several settings: a list with `options_form` (`options.rs`), values to pick from in `choices`.
 5. A test in `src/tests/<topic>.rs` driving keys with `T::keys` (`"Enter"`, `"^x"`, `"M-x"`, `"S-Left"`
    are keys; other tokens are typed). A command that fails before its prompt leaves the typed
    text to run as commands: send only its key in that case.

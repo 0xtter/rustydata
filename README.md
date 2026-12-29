@@ -42,9 +42,14 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   for numbers and dates, most frequent values for text); a number or date key, points (x: the key; the other
   keys give one colored series per value); only text keys, bars of the column's aggregators (`+`, one series each; sum by
   default) per value. `g.` does it for every visible numeric column. `q` or `Esc` closes the graph.
+  `z.` shows the graph settings in a list first: chart (auto, distribution, bars, points), bins, bars
+  shown and their order (value or label), series shown, points per series, dots or lines. They stay
+  for `.` and `g.` until rustydata quits.
 - **Regex**: `;` adds a column with the part of the cursor column matching a regex, `z;` one column per capture
   group (`(?P<name>...)` names it), `:` the column split on a regex (a list: `zM` unfurls it into rows); `g*` replaces a regex in the selected rows (`\1` for a group), `gz*` in
-  every visible column.
+  every visible column. `z/` sets how every regex matches (search, select, column names too): case
+  (auto: search and select ignore it, the others match it), `.` across line breaks (`s`), `^` `$` on
+  each line (`m`), literal text. The prompt shows what is set, e.g. `search regex (i s):`.
 - **Menu**: `Backspace` or `F10` (or Alt + the underlined letter, e.g. `Alt+o` for Sort). `^H`/`F1` lists every command.
   Entries with `›` open a submenu (`Enter` or `→`; `←` goes back). The **Ext** menu groups the
   loaded extensions' functions by extension, then by DuckDB's function category.
@@ -234,7 +239,9 @@ flowchart LR
     bar and its submenus; `exec.rs`: dispatches to the command families `cmd_move.rs`,
     `cmd_columns.rs`, `cmd_rows.rs`, `cmd_sheets.rs`
   - `sheet.rs`: a sheet (table, columns, cursor, row cache, layout); `draw.rs`: the screen and prompt;
-    `line.rs`: the prompt line editor and fuzzy search; `history.rs`: prompt history; `mouse.rs`
+    `line.rs`: the prompt line editor and fuzzy search; `history.rs`: prompt history; `mouse.rs`:
+    clicks and the wheel; `options.rs`: the settings lists (save, copy, open, graph, regex) and what
+    each makes of them; `graph.rs`: graphs
   - `table_ops.rs`: background queries, new tables and views, undo
   - `edit.rs`: cells, rows, columns, selection, JSON expand, freeze; `derive.rs`: frequency, dive,
     pivot, melt, join, unfurl, functions

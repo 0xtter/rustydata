@@ -2,6 +2,7 @@
 //! No key: the column's distribution. A number or date key: points, one series per value of the
 //! other keys. Only other keys: bars of each column's aggregator per value. The data is fetched
 //! once, by DuckDB (bins, groups, a sample of the points), then drawn with ratatui's widgets.
+//! `z.` changes the settings (chart type, bins, bars, series, points, lines) for the session.
 
 use super::*;
 use ratatui::layout::Direction;
@@ -9,15 +10,87 @@ use ratatui::symbols::Marker;
 use ratatui::text::Line;
 use ratatui::widgets::{Axis, Bar, BarChart, BarGroup, Chart, Dataset, GraphType, LegendPosition};
 
-/// Points drawn per graph (a reservoir sample beyond), series and bars shown.
-const POINTS: usize = 4000;
-const SERIES: usize = 8;
-const BARS: usize = 30;
+/// Most bins of a distribution when they fit the height (`auto`).
 const BINS: usize = 20;
-const COLORS: [Color; SERIES] = [Color::Cyan, Color::Yellow, Color::Magenta, Color::Green, Color::Red, Color::Blue, Color::LightCyan, Color::LightYellow];
+const COLORS: [Color; 8] = [Color::Cyan, Color::Yellow, Color::Magenta, Color::Green, Color::Red, Color::Blue, Color::LightCyan, Color::LightYellow];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ChartKind {
+    /// Chosen from the key columns (see the module doc).
+    Auto,
+    Distribution,
+    /// Bars by the value of every key column, numbers and dates too.
+    Bars,
+    Points,
+}
+
+/// The graph settings (`z.`), used by `.` and `g.` for the rest of the session.
+#[derive(Clone, PartialEq, Debug)]
+pub struct GraphOpts {
+    pub chart: ChartKind,
+    /// Bins of a numeric distribution; None: as many as fit the height (at most `BINS`).
+    pub bins: Option<usize>,
+    /// Bars (or values of a text distribution) shown, the largest first.
+    pub bars: usize,
+    /// Bars in the order of their labels instead of their values.
+    pub by_label: bool,
+    /// Series of points (values of the other keys) shown, the most frequent first.
+    pub series: usize,
+    /// Points drawn per series of a column (a sample beyond).
+    pub points: usize,
+    /// Points joined by lines (in x order) instead of dots.
+    pub lines: bool,
+}
+
+impl Default for GraphOpts {
+    fn default() -> Self {
+        GraphOpts { chart: ChartKind::Auto, bins: None, bars: 30, by_label: false, series: 8, points: 4000, lines: false }
+    }
+}
+
+impl GraphOpts {
+    pub(super) fn fields(&self) -> options::Fields {
+        let chart = match self.chart {
+            ChartKind::Auto => "auto",
+            ChartKind::Distribution => "distribution",
+            ChartKind::Bars => "bars",
+            ChartKind::Points => "points",
+        };
+        let f = |n: &str, v: String| (n.to_string(), v);
+        vec![
+            f("chart", chart.into()),
+            f("bins", self.bins.map_or("auto".into(), |b| b.to_string())),
+            f("bars shown", self.bars.to_string()),
+            f("bars sorted by", if self.by_label { "label" } else { "value" }.into()),
+            f("series shown", self.series.to_string()),
+            f("points per series", self.points.to_string()),
+            f("points drawn as", if self.lines { "lines" } else { "dots" }.into()),
+        ]
+    }
+
+    /// The settings from the list; a count that is not a positive number is an error.
+    pub(super) fn from_fields(fields: &[(String, String)]) -> Res<GraphOpts> {
+        let get = |n: &str| fields.iter().find(|f| f.0 == n).map(|f| f.1.trim()).unwrap_or("");
+        let count = |n: &str| -> Res<usize> { get(n).parse().ok().filter(|&v| v > 0).ok_or_else(|| format!("{n}: a number above 0, not {:?}", get(n))) };
+        Ok(GraphOpts {
+            chart: match get("chart") {
+                "distribution" => ChartKind::Distribution,
+                "bars" => ChartKind::Bars,
+                "points" => ChartKind::Points,
+                _ => ChartKind::Auto,
+            },
+            bins: if get("bins") == "auto" || get("bins").is_empty() { None } else { Some(count("bins")?) },
+            bars: count("bars shown")?,
+            by_label: get("bars sorted by") == "label",
+            series: count("series shown")?,
+            points: count("points per series")?,
+            lines: get("points drawn as") == "lines",
+        })
+    }
+}
 
 pub enum Graph {
-    Points { title: String, x: Scale, y: Scale, series: Vec<(String, Vec<(f64, f64)>)> },
+    Points { title: String, x: Scale, y: Scale, series: Vec<(String, Vec<(f64, f64)>)>, lines: bool },
     /// One group per label, one bar per series in each.
     Bars { title: String, series: Vec<String>, groups: Vec<(String, Vec<f64>)> },
 }
@@ -57,7 +130,30 @@ fn bar_aggs(c: &Column) -> Vec<String> {
     }
 }
 
+/// The label of a row from the category columns: their values joined by spaces.
+fn cat_expr(cats: &[Column]) -> String {
+    if cats.is_empty() {
+        return "''".to_string();
+    }
+    format!("concat_ws(' ', {})", cats.iter().map(|c| format!("coalesce(CAST({} AS VARCHAR), 'null')", c.expr())).collect::<Vec<_>>().join(", "))
+}
+
+/// `sql` (label first, value second) limited to the `n` largest values, in the order the
+/// settings ask for.
+fn top(sql: &str, o: &GraphOpts) -> String {
+    let top = format!("{sql} ORDER BY 2 DESC NULLS LAST, 1 LIMIT {}", o.bars);
+    if o.by_label { format!("SELECT * FROM ({top}) ORDER BY 1") } else { top }
+}
+
 impl<B: Backend> App<B> {
+    /// `z.`: the graph settings in a list, then the graph of the cursor column.
+    pub(super) fn plot_form(&mut self) -> Res<()> {
+        let mut fields = self.graph_opts.fields();
+        self.options_form("graph settings: ", "plot", &mut fields, |_| {}, "")?;
+        self.graph_opts = GraphOpts::from_fields(&fields)?;
+        self.plot(false)
+    }
+
     pub(super) fn plot(&mut self, all: bool) -> Res<()> {
         let s = self.sh();
         let vis: Vec<Column> = s.vis().iter().map(|&i| s.cols[i].clone()).collect();
@@ -73,21 +169,28 @@ impl<B: Backend> App<B> {
         }
         let t = s.table.q();
         let x = keys.iter().find(|c| c.kind().numeric() || is_date(c)).cloned();
-        let cats: Vec<Column> = keys.iter().filter(|c| x.as_ref().is_none_or(|x| x.name != c.name)).cloned().collect();
-        let cat = if cats.is_empty() {
-            "''".to_string()
-        } else {
-            format!("concat_ws(' ', {})", cats.iter().map(|c| format!("coalesce(CAST({} AS VARCHAR), 'null')", c.expr())).collect::<Vec<_>>().join(", "))
+        let chart = match self.graph_opts.chart {
+            ChartKind::Auto if keys.is_empty() || (!all && cur.key) => ChartKind::Distribution,
+            ChartKind::Auto if x.is_some() => ChartKind::Points,
+            chart => chart,
         };
-        let graph = if keys.is_empty() || (!all && cur.key) {
-            self.distribution(&cur, &t)?
-        } else if let Some(x) = x {
-            if let Some(c) = ys.iter().find(|c| !c.kind().numeric()) {
-                return Err(format!("{} is not a number: points need a numeric column (or no number key, for bars)", c.name));
+        let graph = match chart {
+            ChartKind::Distribution => self.distribution(&cur, &t)?,
+            ChartKind::Points => {
+                let x = x.ok_or("points need a number or date key column (! on it)")?;
+                if let Some(c) = ys.iter().find(|c| !c.kind().numeric()) {
+                    return Err(format!("{} is not a number: points need a numeric column (or no number key, for bars)", c.name));
+                }
+                let cats: Vec<Column> = keys.iter().filter(|c| c.name != x.name).cloned().collect();
+                self.points(&x, &ys, &cat_expr(&cats), &t)?
             }
-            self.points(&x, &ys, &cat, &t)?
-        } else {
-            self.bars(&ys, &cats, &cat, &t)?
+            // every key is a category (with Auto there is no number key)
+            ChartKind::Bars | ChartKind::Auto => {
+                if keys.is_empty() {
+                    return Err("bars need a key column (! on it)".into());
+                }
+                self.bars(&ys, &keys, &cat_expr(&keys), &t)?
+            }
         };
         self.graph = Some(graph);
         if self.status.is_empty() {
@@ -98,9 +201,10 @@ impl<B: Backend> App<B> {
 
     fn distribution(&mut self, c: &Column, t: &str) -> Res<Graph> {
         let title = format!("{}: distribution", c.name);
+        let o = self.graph_opts.clone();
         let rows: Vec<(String, f64)> = if c.kind().numeric() || is_date(c) {
             // as many bins as lines to show them; integers on a short range: one bin per value
-            let fit = (self.height as usize).saturating_sub(4).clamp(5, BINS);
+            let fit = o.bins.unwrap_or_else(|| (self.height as usize).saturating_sub(4).clamp(5, BINS));
             let int = c.kind() == Kind::Int;
             let label = if is_date(c) { "strftime(to_timestamp(lo + i * w), '%Y-%m-%d %H:%M')" } else { "CASE WHEN w = 1 THEN CAST(CAST(lo + i AS BIGINT) AS VARCHAR) ELSE CAST(round(lo + i * w, 2) AS VARCHAR) END" };
             let sql = format!(
@@ -116,7 +220,7 @@ impl<B: Backend> App<B> {
             );
             self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())?
         } else {
-            let sql = format!("SELECT coalesce(CAST({} AS VARCHAR), 'null'), CAST(count(*) AS DOUBLE) FROM {t} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {BARS}", c.expr());
+            let sql = top(&format!("SELECT coalesce(CAST({} AS VARCHAR), 'null'), CAST(count(*) AS DOUBLE) FROM {t} GROUP BY 1", c.expr()), &o);
             self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())?
         };
         if rows.is_empty() {
@@ -126,14 +230,16 @@ impl<B: Backend> App<B> {
     }
 
     fn points(&mut self, x: &Column, ys: &[Column], cat: &str, t: &str) -> Res<Graph> {
+        let o = self.graph_opts.clone();
         let mut series: Vec<(String, Vec<(f64, f64)>)> = vec![];
         let mut shown = (0u64, 0u64);
         for y in ys {
             let base = format!("SELECT {} AS x, CAST({} AS DOUBLE) AS y, {cat} AS s FROM {t} WHERE {} IS NOT NULL AND {} IS NOT NULL", number(x), y.expr(), x.expr(), y.expr());
             let sql = format!(
-                "WITH d AS ({base}), top AS (SELECT s FROM d GROUP BY s ORDER BY count(*) DESC, s LIMIT {SERIES}) \
+                "WITH d AS ({base}), top AS (SELECT s FROM d GROUP BY s ORDER BY count(*) DESC, s LIMIT {}) \
                  SELECT x, y, s, (SELECT count(*) FROM d) FROM (SELECT * FROM d WHERE s IN (SELECT s FROM top)) \
-                 USING SAMPLE reservoir({POINTS} ROWS) REPEATABLE (1)"
+                 USING SAMPLE reservoir({} ROWS) REPEATABLE (1)",
+                o.series, o.points
             );
             let rows: Vec<(f64, f64, String, i64)> = self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())?;
             shown = (shown.0 + rows.len() as u64, shown.1.max(rows.first().map_or(0, |r| r.3 as u64)));
@@ -151,7 +257,11 @@ impl<B: Backend> App<B> {
             }
             series.extend(by);
         }
-        series.truncate(SERIES);
+        series.truncate(o.series);
+        if o.lines {
+            // a line goes through its points in x order
+            series.iter_mut().for_each(|s| s.1.sort_by(|a, b| a.0.total_cmp(&b.0)));
+        }
         let all: Vec<(f64, f64)> = series.iter().flat_map(|s| s.1.iter().copied()).collect();
         if all.is_empty() {
             return Err("nothing to plot: no row has both values".into());
@@ -180,6 +290,7 @@ impl<B: Backend> App<B> {
             x: Scale { name: x.name.clone(), lo: xlo, hi: xhi, labels: xlabels },
             y: Scale { name: names.join(", "), lo: ylo, hi: yhi, labels: ticks(ylo, yhi).iter().map(|v| fmt_num(*v)).collect() },
             series,
+            lines: o.lines,
         })
     }
 
@@ -194,7 +305,7 @@ impl<B: Backend> App<B> {
             })
             .collect();
         let sel: Vec<&str> = aggs.iter().map(|a| a.1.as_str()).collect();
-        let sql = format!("SELECT {cat}, {} FROM {t} GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1 LIMIT {BARS}", sel.join(", "));
+        let sql = top(&format!("SELECT {cat}, {} FROM {t} GROUP BY 1", sel.join(", ")), &self.graph_opts);
         let n = aggs.len();
         let rows: Vec<(String, Vec<f64>)> = self.bg("plotting", move |c| {
             c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, (1..=n).map(|i| r.get::<_, Option<f64>>(i).map(|v| v.unwrap_or(0.0))).collect::<Result<_, _>>()?)))?.collect()
@@ -209,13 +320,14 @@ impl Graph {
     pub fn render(&self, f: &mut ratatui::Frame, area: Rect, ascii: bool) {
         let block = |title: &str| ratatui::widgets::Block::bordered().title(format!(" {title} "));
         match self {
-            Graph::Points { title, x, y, series } => {
+            Graph::Points { title, x, y, series, lines } => {
                 let marker = if ascii { Marker::Dot } else { Marker::Braille };
                 let sets: Vec<Dataset> = series
                     .iter()
                     .enumerate()
                     .map(|(i, (name, pts))| {
-                        let d = Dataset::default().marker(marker).graph_type(GraphType::Scatter).style(Style::new().fg(COLORS[i % SERIES])).data(pts);
+                        let kind = if *lines { GraphType::Line } else { GraphType::Scatter };
+                        let d = Dataset::default().marker(marker).graph_type(kind).style(Style::new().fg(COLORS[i % COLORS.len()])).data(pts);
                         if name.is_empty() { d } else { d.name(name.clone()) }
                     })
                     .collect();
@@ -233,7 +345,7 @@ impl Graph {
                 let mut head = vec![ratatui::text::Span::raw(format!(" {title} "))];
                 if series.len() > 1 {
                     for (i, s) in series.iter().enumerate() {
-                        head.push(ratatui::text::Span::styled(format!(" {} {s} ", if ascii { "#" } else { "■" }), Style::new().fg(COLORS[i % SERIES])));
+                        head.push(ratatui::text::Span::styled(format!(" {} {s} ", if ascii { "#" } else { "■" }), Style::new().fg(COLORS[i % COLORS.len()])));
                     }
                 }
                 let one = series.len() == 1;
@@ -250,7 +362,7 @@ impl Graph {
                         .enumerate()
                         .map(|(i, v)| {
                             // the value's label on the first bar of its group
-                            let b = Bar::default().value(scaled(i, *v)).text_value(fmt_num(*v)).style(Style::new().fg(COLORS[i % SERIES]));
+                            let b = Bar::default().value(scaled(i, *v)).text_value(fmt_num(*v)).style(Style::new().fg(COLORS[i % COLORS.len()]));
                             b.label(Line::from(if i == 0 { label.clone() } else { String::new() }))
                         })
                         .collect();

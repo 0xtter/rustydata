@@ -410,8 +410,9 @@ impl<B: Backend> App<B> {
     /// per capture group (named after the group when it has a name).
     pub(super) fn extract_regex(&mut self, re: &str, groups: bool) -> Res<()> {
         let c = self.col()?;
+        let (p, o) = self.re_opts.sql(re, false, "");
         // an invalid regex fails here, with DuckDB's message
-        self.db.conn.query_row(&format!("SELECT regexp_extract('', {})", lit(re)), [], |_| Ok(())).map_err(err)?;
+        self.db.conn.query_row(&format!("SELECT regexp_extract('', {p}, 0, {o})"), [], |_| Ok(())).map_err(err)?;
         let text = format!("CAST({} AS VARCHAR)", c.expr());
         let parts: Vec<(String, usize)> = if groups {
             let g = capture_groups(re);
@@ -428,7 +429,7 @@ impl<B: Backend> App<B> {
             while self.sh().cols.iter().chain(&new).any(|o: &Column| o.name.eq_ignore_ascii_case(&name)) {
                 name.push('_');
             }
-            let e = format!("regexp_extract({text}, {}, {group})", lit(re));
+            let e = format!("regexp_extract({text}, {p}, {group}, {o})");
             new.push(Column { name, src: Src::Expr(e), ty: "VARCHAR".into(), ..Column::base("", "") });
         }
         self.change_cols(|s| {
@@ -442,12 +443,13 @@ impl<B: Backend> App<B> {
     /// `:`: a column with the cursor column split on `re`, as a list.
     pub(super) fn split_regex(&mut self, re: &str) -> Res<()> {
         let c = self.col()?;
-        self.db.conn.query_row(&format!("SELECT regexp_split_to_array('', {})", lit(re)), [], |_| Ok(())).map_err(err)?;
+        let (p, o) = self.re_opts.sql(re, false, "");
+        self.db.conn.query_row(&format!("SELECT regexp_split_to_array('', {p}, {o})"), [], |_| Ok(())).map_err(err)?;
         let mut name = format!("{}_split", c.name);
         while self.sh().cols.iter().any(|o| o.name.eq_ignore_ascii_case(&name)) {
             name.push('_');
         }
-        let e = format!("regexp_split_to_array(CAST({} AS VARCHAR), {})", c.expr(), lit(re));
+        let e = format!("regexp_split_to_array(CAST({} AS VARCHAR), {p}, {o})", c.expr());
         let col = Column { name, src: Src::Expr(e), ty: "VARCHAR[]".into(), ..Column::base("", "") };
         let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
         self.change_cols(|s| {
@@ -474,12 +476,13 @@ impl<B: Backend> App<B> {
             return Err("no visible column can be edited (computed columns can't)".into());
         }
         // the value goes back to the column's type: a result that does not fit is an error, not a NULL
+        let (p, o) = self.re_opts.sql(re, false, "g");
         let set: Vec<String> = cols
             .iter()
             .map(|c| {
                 let Src::Base(b) = &c.src else { unreachable!() };
                 let b = q(b);
-                let new = format!("regexp_replace(CAST({b} AS VARCHAR), {}, {}, 'g')", lit(re), lit(with));
+                let new = format!("regexp_replace(CAST({b} AS VARCHAR), {p}, {}, {o})", lit(with));
                 format!("CASE WHEN {} THEN CAST({new} AS {}) ELSE {b} END AS {b}", q(SEL), c.ty)
             })
             .collect();

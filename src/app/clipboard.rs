@@ -30,10 +30,10 @@ pub(super) fn base64(data: &[u8]) -> String {
 }
 
 impl<B: Backend> App<B> {
-    /// The rows of `select` as text, and how many rows: `opts` are COPY options, or "md" for a
+    /// The rows of `select` as text, and how many rows: written by COPY with `opts`, or None: as a
     /// Markdown table.
-    pub(super) fn rows_text(&mut self, select: String, opts: &str) -> Res<(String, usize)> {
-        if opts == "md" {
+    pub(super) fn rows_text(&mut self, select: String, opts: Option<String>) -> Res<(String, usize)> {
+        let Some(opts) = opts else {
             let (names, rows): (Vec<String>, Vec<Vec<String>>) = self.bg("copying", move |c| {
                 let mut st = c.prepare(&format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({select})"))?;
                 let rows: Vec<Vec<String>> = st
@@ -49,7 +49,7 @@ impl<B: Backend> App<B> {
                 text += &line(r.iter().map(|v| cell(v)).collect());
             }
             return Ok((text, rows.len()));
-        }
+        };
         let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
         let count = format!("SELECT count(*) FROM ({select})");
         self.bg_exec("copying", format!("COPY ({select}) TO {} ({opts})", lit(&tmp.to_string_lossy())))?;

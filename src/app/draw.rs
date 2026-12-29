@@ -672,39 +672,6 @@ impl<B: Backend> App<B> {
         result
     }
 
-    /// A list of settings (name: value), like the aggregator list: Up/Down move, Enter on a
-    /// setting edits its value, Enter on the first entry (`go`) accepts them all; Esc cancels.
-    /// `fix` runs after each change (e.g. a new file extension changes the settings shown).
-    pub(super) fn options_form(&mut self, label: &str, go: &str, fields: &mut Vec<(String, String)>, fix: fn(&mut Vec<(String, String)>), empty: &str) -> Res<()> {
-        let mut sel = 0;
-        loop {
-            let width = fields.iter().map(|f| f.0.len()).max().unwrap_or(0);
-            let shown = |v: &str| if v.is_empty() { empty.to_string() } else { v.to_string() };
-            let items: Vec<String> = std::iter::once(format!("▶ {go}")).chain(fields.iter().map(|(n, v)| format!("  {n:<width$}  {}", shown(v)))).collect();
-            match self.pick_from(label, &items, sel).ok_or(CANCELLED)? {
-                0 => return Ok(()),
-                i => {
-                    sel = i;
-                    let (name, value) = fields[i - 1].clone();
-                    // Esc while editing keeps the old value and goes back to the list
-                    let options = super::files::choices(&name);
-                    let new = if options.is_empty() {
-                        self.prompt(&format!("{name}: "), &value, None)
-                    } else {
-                        let items: Vec<String> = options.iter().map(|o| o.to_string()).collect();
-                        let at = options.iter().position(|o| *o == value).unwrap_or(0);
-                        self.pick_from(&format!("{name}: "), &items, at).map(|j| items[j].clone())
-                    };
-                    if let Some(v) = new {
-                        fields[i - 1].1 = v;
-                        fix(fields);
-                        sel = sel.min(fields.len());
-                    }
-                }
-            }
-        }
-    }
-
     /// Several fields on one prompt line: Tab / Shift-Tab go to the next / previous field,
     /// Up/Down walk the history of the field's kind, Enter gives them all. None when cancelled.
     pub(super) fn prompt_fields(&mut self, fields: &[(&str, &str)]) -> Option<Vec<String>> {

@@ -361,5 +361,15 @@ fn graphs_follow_the_key_columns() {
     t.goto("name");
     t.keys(&["."]);
     assert!(t.app.status.contains("name is not a number"), "{}", t.app.status);
+    // z.: the settings in a list (typing filters it), kept for the session: a distribution even
+    // with keys, 2 bars, in label order (all names count 1: alice and bob)
+    t.keys(&["z.", "Up", "Enter", "distribution", "Enter", "bars shown", "Enter", "^u", "2", "Enter", "sorted", "Enter", "label", "Enter", "plot", "Enter"]);
+    let s = t.screen();
+    assert!(s.contains("name: distribution") && s.contains("alice") && s.contains("bob") && !s.contains("carol"), "{s}");
+    t.keys(&["q", "."]);
+    assert!(t.screen().contains("name: distribution"), "kept for .: {}", t.screen());
+    // a count that is not a number
+    t.keys(&["q", "z.", "bars shown", "Enter", "^u", "x", "Enter", "plot", "Enter"]);
+    assert!(t.app.status.contains("bars shown: a number above 0"), "{}", t.app.status);
 }
 

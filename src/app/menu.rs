@@ -23,7 +23,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
             Sub("Jump to", &[Cmd("go-prev-value"), Cmd("go-next-value"), Cmd("go-prev-selected"), Cmd("go-next-selected")]),
         ],
     ),
-    ("Search", 's', &[Cmd("search-col"), Cmd("search-col-back"), Cmd("search-all"), Cmd("search-all-back"), Cmd("search-next"), Cmd("search-prev")]),
+    ("Search", 's', &[Cmd("search-col"), Cmd("search-col-back"), Cmd("search-all"), Cmd("search-all-back"), Cmd("search-next"), Cmd("search-prev"), Cmd("regex-options")]),
     (
         "Column",
         'c',
@@ -89,7 +89,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         "Data",
         'd',
         &[
-            Sub("Summaries", &[Cmd("freq-col"), Cmd("freq-keys"), Cmd("describe"), Cmd("plot"), Cmd("plot-all")]),
+            Sub("Summaries", &[Cmd("freq-col"), Cmd("freq-keys"), Cmd("describe"), Cmd("plot"), Cmd("plot-all"), Cmd("plot-opts")]),
             Sub("Reshape", &[Cmd("pivot"), Cmd("melt"), Cmd("unfurl-col"), Cmd("join")]),
             Sub("Open", &[Cmd("dive"), Cmd("dive-copy"), Cmd("dive-selected")]),
             Sub("SQL", &[Cmd("sql"), Cmd("load-extension")]),
