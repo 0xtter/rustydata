@@ -127,7 +127,7 @@ pub const COMMANDS: &[Command] = &[
     any("zM", "unfurl-col", "unfurl this column into rows: one row per list item, or per key of an object"),
     table("&", "join", "on the sheets sheet: join the selected sheets on their key columns"),
     any("o", "open-file", "open a file or a directory"),
-    any("zo", "open-file-opts", "open a file with extra DuckDB reader options (e.g. sample_size=-1)"),
+    any("zo", "open-file-opts", "open a file, its reader settings in a list (delimiter, header row, sample size...)"),
     any("^S", "save", "save this sheet (csv tsv json jsonl parquet xlsx duckdb)"),
     any("g^S", "save-opts", "save this sheet, its settings (delimiter, header, quote, COPY options) in a list"),
     table("^R", "reload", "reload this sheet from its file"),

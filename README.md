@@ -54,14 +54,15 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **History**: in any prompt (SQL, new column, search...), `↑`/`↓` recall earlier entries of that
   prompt, listed in a window above it. `Ctrl-R` searches them (fzf-like: the letters in order):
   `↑`/`↓` choose, `Enter` puts the entry in the line, `Esc` goes back. Kept in
-  `~/.local/state/rustydata/history` between runs. A prompt with several fields (`g*` regex and
-  replacement, `zo` file and reader options) shows them on one line: `Tab`/`Shift+Tab` move between them.
+  `~/.local/state/rustydata/history` between runs. A prompt with two fields (`g*` regex and
+  replacement) shows them on one line: `Tab`/`Shift+Tab` move between them.
 - **Move columns**: `Shift+←`/`Shift+→` (or `H`/`L`).
 - **Mouse**: the wheel scrolls, a click picks a cell or a column, opens a menu or runs one of its
   entries (`--no-mouse` leaves the mouse to the terminal, to select text).
 - **Files**: with no file, rustydata lists the current directory: `Enter` opens a file or a folder,
-  `zEnter` asks for extra DuckDB reader options first (`sample_size=-1`, `all_varchar=true`...).
-  `o` opens a path, `zo` a path with reader options. Piped input is recognized as JSON, Parquet or CSV.
+  `zEnter` shows the reader settings first, in a list like `g^S`: delimiter, header row, quote, rows to
+  skip, sample size, all as text, other DuckDB reader options (empty: DuckDB detects it).
+  `o` opens a path, `zo` the path and the same settings in the list. Piped input is recognized as JSON, Parquet or CSV.
   `^S` saves (the format from the extension); `g^S` shows the settings in a list first: path, delimiter
   (`\t` for a tab), header, quote, text for empty cells and other DuckDB `COPY` options (`COMPRESSION gzip`...).
   `↑`/`↓` move, `Enter` edits one, `Enter` on "save" saves.

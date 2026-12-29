@@ -146,7 +146,7 @@ impl<B: Backend> App<B> {
                 // the settings in a list; Enter right away copies tab-separated with a header
                 let mut fields = vec![("format".to_string(), "tsv".to_string())];
                 super::files::clip_fields(&mut fields);
-                self.options_form("copy options: ", "copy", &mut fields, super::files::clip_fields)?;
+                self.options_form("copy options: ", "copy", &mut fields, super::files::clip_fields, "(none)")?;
                 let format = fields[0].1.clone();
                 let opts = match format.as_str() {
                     "md" => "md".into(),

@@ -283,7 +283,8 @@ impl<B: Backend> App<B> {
         if let Some(v) = sheets.iter().find(|s| s.table.view) {
             return Err(format!("{} is a view: open it and press g\" to make a table copy first", v.name));
         }
-        let how = self.ask("join type (inner outer full append): ", "inner")?;
+        let kinds: Vec<String> = super::files::choices("join type").iter().map(|k| k.to_string()).collect();
+        let how = kinds[self.pick("join type: ", &kinds).ok_or(CANCELLED)?].clone();
         let sheets: Vec<&Sheet> = ids.iter().filter_map(|id| self.sheets.iter().find(|s| s.id == *id)).collect();
         let subs: Vec<String> = sheets
             .iter()

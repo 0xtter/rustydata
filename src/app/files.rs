@@ -52,9 +52,56 @@ pub(super) fn clip_fields(fields: &mut Vec<(String, String)>) {
 pub(super) fn choices(name: &str) -> &'static [&'static str] {
     match name {
         "format" => &["tsv", "csv", "json", "md"],
-        "header" => &["true", "false"],
+        "header" | "all as text" => &["true", "false"],
+        "header row" => &["auto", "true", "false"],
+        "join type" => &["inner", "outer", "full", "append"],
         _ => &[],
     }
+}
+
+/// Reader settings for a file of extension `ext` (empty value: DuckDB detects it), keeping the
+/// values set in `old`: (name shown, value).
+pub(super) fn reader_fields(ext: &str, old: &[(String, String)]) -> Vec<(String, String)> {
+    let f = |n: &str, v: &str| (n.to_string(), v.to_string());
+    let mut want = match ext {
+        "csv" | "tsv" | "tab" | "txt" => {
+            vec![f("delimiter", ""), f("header row", "auto"), f("quote", ""), f("skip rows", ""), f("sample size", ""), f("all as text", "false"), f("other reader options", "")]
+        }
+        _ => vec![f("other reader options", "")],
+    };
+    for w in &mut want {
+        if let Some(o) = old.iter().find(|o| o.0 == w.0) {
+            w.1 = o.1.clone();
+        }
+    }
+    want
+}
+
+/// The open settings that fit the path (`fields[0]`).
+fn open_fields(fields: &mut Vec<(String, String)>) {
+    let rest = reader_fields(&loader::extension(&fields[0].1), &fields[1..]);
+    fields.truncate(1);
+    fields.extend(rest);
+}
+
+/// DuckDB reader arguments (`delim = ';', header = true`) from the reader settings.
+pub(super) fn reader_args(fields: &[(String, String)]) -> String {
+    let mut args = vec![];
+    for (n, v) in fields {
+        let v = v.trim();
+        let arg = match n.as_str() {
+            "delimiter" if !v.is_empty() => format!("delim = {}", lit(&v.replace("\\t", "\t"))),
+            "quote" if !v.is_empty() => format!("quote = {}", lit(v)),
+            "header row" if v != "auto" => format!("header = {v}"),
+            "skip rows" if !v.is_empty() => format!("skip = {v}"),
+            "sample size" if !v.is_empty() => format!("sample_size = {v}"),
+            "all as text" if v == "true" => "all_varchar = true".into(),
+            "other reader options" if !v.is_empty() => v.to_string(),
+            _ => continue,
+        };
+        args.push(arg);
+    }
+    args.join(", ")
 }
 
 /// Keeps `fields[0]` and puts after it the settings of format `ext`.
@@ -109,7 +156,7 @@ impl<B: Backend> App<B> {
         let (path, opts) = if with_opts {
             let mut fields = vec![("path".to_string(), default)];
             save_fields(&mut fields);
-            self.options_form("save options: ", "save", &mut fields, save_fields)?;
+            self.options_form("save options: ", "save", &mut fields, save_fields, "(none)")?;
             let path = fields[0].1.clone();
             let opts = copy_opts(&path).ok().flatten().map(|base| opts_of(Some(base), &fields[1..]));
             (path, opts)
@@ -126,6 +173,17 @@ impl<B: Backend> App<B> {
         }
         self.msg(format!("saved {path}"));
         Ok(())
+    }
+
+    /// zo: the path and the reader settings (delimiter, header...) in a list, then opens.
+    pub(super) fn open_form(&mut self) -> Res<()> {
+        let mut fields = vec![("path".to_string(), String::new())];
+        open_fields(&mut fields);
+        self.options_form("open options: ", "open", &mut fields, open_fields, "(auto)")?;
+        if fields[0].1.trim().is_empty() {
+            return Err("no path given".into());
+        }
+        self.open_with(&fields[0].1, Some(reader_args(&fields[1..])))
     }
 
     pub fn open(&mut self, path: &str) -> Res<()> {
@@ -233,7 +291,14 @@ impl<B: Backend> App<B> {
         if names.is_empty() {
             return Err("no entry selected".into());
         }
-        let opts = if with_options { Some(self.ask("reader options (e.g. sample_size=-1, all_varchar=true): ", "")?) } else { None };
+        // the settings of the first file (several files of one kind: the same settings)
+        let opts = if with_options {
+            let mut fields = reader_fields(&loader::extension(&names[0]), &[]);
+            self.options_form("reader options: ", "open", &mut fields, |_| {}, "(auto)")?;
+            Some(reader_args(&fields))
+        } else {
+            None
+        };
         for n in names {
             let target = if n == "../" { dir.parent().unwrap_or(dir).to_path_buf() } else { dir.join(n.trim_end_matches('/')) };
             self.open_with(&target.to_string_lossy(), opts.clone())?;

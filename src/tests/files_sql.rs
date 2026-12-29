@@ -249,8 +249,15 @@ fn reader_options_per_file() {
     assert_eq!(t.app.opts.reader_opts, None, "the global options are unchanged");
     t.app.open(&p).unwrap();
     assert_eq!(t.sheet().cols[0].ty, "BIGINT", "without the option, DuckDB types the column");
-    // zo asks for the options; a wrong one is reported
-    t.keys(&["zo", &p, "Tab", "nosuch_option = 1", "Enter"]);
+    // zo: the path and settings in a list (typing filters it); a wrong option is reported
+    t.keys(&["zo", "Up", "Enter", &p, "Enter", "all", "Enter", "true", "Enter", "open", "Enter"]);
+    assert_eq!(t.sheet().cols[0].ty, "VARCHAR");
+    assert_eq!(t.names(), v(&["x", "y"]));
+    // delimiter and header row set by hand
+    let c = t.file("c.txt", "1;2\n3;4\n");
+    t.keys(&["zo", "Up", "Enter", &c, "Enter", "Up", "Enter", ";", "Enter", "Up", "Enter", "false", "Enter", "open", "Enter"]);
+    assert_eq!((t.names().len(), t.sheet().nrows), (2, 2), "{}", t.app.status);
+    t.keys(&["zo", "Up", "Enter", &p, "Enter", "other", "Enter", "nosuch_option = 1", "Enter", "open", "Enter"]);
     assert!(t.app.status.to_lowercase().contains("nosuch_option"), "{}", t.app.status);
     // a JSON whose later rows add a key: sample_size=-1 reads them all to find it
     let mut json = String::new();
@@ -280,7 +287,7 @@ fn directory_sheet() {
     t.keys(&["j", "Enter"]);
     assert_eq!(t.strs("z"), v(&["9"]));
     // .. goes up; zEnter asks for reader options
-    t.keys(&["q", "q", "j", "j", "j", "z", "Enter", "all_varchar = true", "Enter"]);
+    t.keys(&["q", "q", "j", "j", "j", "z", "Enter", "all", "Enter", "true", "Enter", "open", "Enter"]);
     assert_eq!(t.sheet().cols[0].ty, "VARCHAR");
     t.keys(&["q", "gk", "Enter"]);
     assert!(t.sheet().name.ends_with(&*t.dir.parent().unwrap().file_name().unwrap().to_string_lossy()), "{}", t.sheet().name);

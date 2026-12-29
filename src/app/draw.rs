@@ -675,11 +675,11 @@ impl<B: Backend> App<B> {
     /// A list of settings (name: value), like the aggregator list: Up/Down move, Enter on a
     /// setting edits its value, Enter on the first entry (`go`) accepts them all; Esc cancels.
     /// `fix` runs after each change (e.g. a new file extension changes the settings shown).
-    pub(super) fn options_form(&mut self, label: &str, go: &str, fields: &mut Vec<(String, String)>, fix: fn(&mut Vec<(String, String)>)) -> Res<()> {
+    pub(super) fn options_form(&mut self, label: &str, go: &str, fields: &mut Vec<(String, String)>, fix: fn(&mut Vec<(String, String)>), empty: &str) -> Res<()> {
         let mut sel = 0;
         loop {
             let width = fields.iter().map(|f| f.0.len()).max().unwrap_or(0);
-            let shown = |v: &str| if v.is_empty() { "(none)".to_string() } else { v.to_string() };
+            let shown = |v: &str| if v.is_empty() { empty.to_string() } else { v.to_string() };
             let items: Vec<String> = std::iter::once(format!("▶ {go}")).chain(fields.iter().map(|(n, v)| format!("  {n:<width$}  {}", shown(v)))).collect();
             match self.pick_from(label, &items, sel).ok_or(CANCELLED)? {
                 0 => return Ok(()),

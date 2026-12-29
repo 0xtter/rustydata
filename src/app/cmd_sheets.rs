@@ -62,10 +62,7 @@ impl<B: Backend> App<B> {
                 let p = self.ask("open: ", "")?;
                 self.open(&p)?;
             }
-            "open-file-opts" => {
-                let v = self.prompt_fields(&[("open: ", ""), ("reader options (Tab, e.g. sample_size=-1): ", "")]).ok_or(CANCELLED)?;
-                self.open_with(&v[0], Some(v[1].clone()))?;
-            }
+            "open-file-opts" => self.open_form()?,
             "save" | "save-opts" => self.save(cmd == "save-opts")?,
             "reload" => {
                 let SheetKind::Data { source: Some(src) } = &self.sh().kind else { return Err("this sheet has no file to reload".into()) };
