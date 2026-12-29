@@ -39,10 +39,30 @@ pub(super) fn csv_fields(tab: bool) -> Vec<(String, String)> {
 /// for the other COPY formats, none for a database or a script. Values already set are kept.
 fn save_fields(fields: &mut Vec<(String, String)>) {
     let ext = loader::extension(&fields[0].1);
-    let tab = matches!(ext.as_str(), "tsv" | "tab");
-    let mut want: Vec<(String, String)> = match ext.as_str() {
+    refit(&ext, fields);
+}
+
+/// The clipboard settings that fit the format (`fields[0]`: tsv, csv, json or md).
+pub(super) fn clip_fields(fields: &mut Vec<(String, String)>) {
+    let f = fields[0].1.clone();
+    refit(&f, fields);
+}
+
+/// Values offered for a setting (picked in a list instead of typed); empty: typed.
+pub(super) fn choices(name: &str) -> &'static [&'static str] {
+    match name {
+        "format" => &["tsv", "csv", "json", "md"],
+        "header" => &["true", "false"],
+        _ => &[],
+    }
+}
+
+/// Keeps `fields[0]` and puts after it the settings of format `ext`.
+fn refit(ext: &str, fields: &mut Vec<(String, String)>) {
+    let tab = matches!(ext, "tsv" | "tab");
+    let mut want: Vec<(String, String)> = match ext {
         "csv" | "txt" | "tsv" | "tab" => csv_fields(tab),
-        "duckdb" | "ddb" | "db" | "sql" => vec![],
+        "duckdb" | "ddb" | "db" | "sql" | "md" => vec![],
         _ => vec![("other COPY options".into(), String::new())],
     };
     for w in &mut want {

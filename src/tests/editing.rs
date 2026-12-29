@@ -117,16 +117,16 @@ fn cell_and_system_clipboard() {
     // Y: the row as tab-separated text with a header
     t.keys(&["Y", "Enter"]);
     assert_eq!(read(&out), "name\tcity\tamount\tprice\nalice\tParis\t10\t$1,200.50\n");
-    // other formats, picked by typing
-    t.keys(&["Y", "csv", "Enter"]);
+    // other formats: Up to the format, Enter lists them, typing picks one, Down back to "copy"
+    t.keys(&["Y", "Up", "Enter", "csv", "Enter", "Down", "Enter"]);
     assert_eq!(read(&out), "name,city,amount,price\nalice,Paris,10,\"$1,200.50\"\n");
-    t.keys(&["Y", "json", "Enter"]);
+    t.keys(&["Y", "Up", "Enter", "json", "Enter", "Down", "Enter"]);
     assert!(read(&out).contains(r#"{"name":"alice","city":"Paris","amount":10,"price":"$1,200.50"}"#), "{}", read(&out));
-    t.keys(&["Y", "md", "Enter"]);
+    t.keys(&["Y", "Up", "Enter", "md", "Enter", "Down", "Enter"]);
     assert_eq!(read(&out), "| name | city | amount | price |\n| --- | --- | --- | --- |\n| alice | Paris | 10 | $1,200.50 |\n");
     assert_eq!(t.app.status, "copied 1 rows to the system clipboard (md)");
-    // custom: the delimiter (and header...) set in a list
-    t.keys(&["Y", "custom", "Enter", "Up", "Enter", "^u", "|", "Enter", "copy", "Enter"]);
+    // the delimiter (and header...) in the same list
+    t.keys(&["Y", "Up", "Up", "Enter", "^u", "|", "Enter", "Down", "Down", "Enter"]);
     assert_eq!(read(&out), "name|city|amount|price\nalice|Paris|10|$1,200.50\n");
     // gY: selected rows; gzY: one column of them
     t.keys(&["gY", "Enter"]);

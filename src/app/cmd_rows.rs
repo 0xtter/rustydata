@@ -143,25 +143,15 @@ impl<B: Backend> App<B> {
                     self.msg(format!("copied {} values to the system clipboard", values.len()));
                     return Ok(true);
                 }
-                const FORMATS: [&str; 5] = [
-                    "tsv     tab-separated, with header (spreadsheets)",
-                    "csv     comma-separated, with header",
-                    "json    array of objects",
-                    "md      Markdown table",
-                    "custom  delimiter, header, quote... in a list",
-                ];
-                let items: Vec<String> = FORMATS.iter().map(|f| f.to_string()).collect();
-                let format = FORMATS[self.pick("copy as: ", &items).ok_or(CANCELLED)?].split(' ').next().unwrap_or("tsv");
-                let opts = match format {
-                    "tsv" => "FORMAT csv, DELIMITER '\t', HEADER true".to_string(),
-                    "csv" => "FORMAT csv, HEADER true".into(),
-                    "json" => "FORMAT json, ARRAY true".into(),
+                // the settings in a list; Enter right away copies tab-separated with a header
+                let mut fields = vec![("format".to_string(), "tsv".to_string())];
+                super::files::clip_fields(&mut fields);
+                self.options_form("copy options: ", "copy", &mut fields, super::files::clip_fields)?;
+                let format = fields[0].1.clone();
+                let opts = match format.as_str() {
                     "md" => "md".into(),
-                    _ => {
-                        let mut fields = super::files::csv_fields(false);
-                        self.options_form("copy options: ", "copy", &mut fields, |_| {})?;
-                        super::files::opts_of(None, &fields)
-                    }
+                    "json" => super::files::opts_of(Some("FORMAT json, ARRAY true"), &fields[1..]),
+                    _ => super::files::opts_of(None, &fields[1..]),
                 };
                 let (text, n) = self.rows_text(select, &opts)?;
                 self.sys_copy(&text)?;

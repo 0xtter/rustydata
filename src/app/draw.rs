@@ -687,7 +687,15 @@ impl<B: Backend> App<B> {
                     sel = i;
                     let (name, value) = fields[i - 1].clone();
                     // Esc while editing keeps the old value and goes back to the list
-                    if let Some(v) = self.prompt(&format!("{name}: "), &value, None) {
+                    let options = super::files::choices(&name);
+                    let new = if options.is_empty() {
+                        self.prompt(&format!("{name}: "), &value, None)
+                    } else {
+                        let items: Vec<String> = options.iter().map(|o| o.to_string()).collect();
+                        let at = options.iter().position(|o| *o == value).unwrap_or(0);
+                        self.pick_from(&format!("{name}: "), &items, at).map(|j| items[j].clone())
+                    };
+                    if let Some(v) = new {
                         fields[i - 1].1 = v;
                         fix(fields);
                         sel = sel.min(fields.len());

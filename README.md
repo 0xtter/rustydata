@@ -98,8 +98,8 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   or array position; repeat on the new columns to go deeper, `)` folds a level back. `zEnter` opens the cursor cell as a sheet:
   an object as key/value rows, an array as one row per element.
 - **Clipboard**: `y`/`gy` copy rows, `zy` a cell; `p`/`P` paste rows, `zp` a cell,
-  `gzp` into the selected rows. System clipboard: `Y` row, `gY` selected rows (a picker: tab-separated,
-  CSV, JSON, Markdown table or custom: delimiter, header... in the same list as `g^S`; `Enter` takes tab-separated), `zY` cell, `gzY` column of the selected rows; `zP`/`gzP` paste from it into the cell /
+  `gzp` into the selected rows. System clipboard: `Y` row, `gY` selected rows (the settings in a list, like `g^S`: format tsv,
+  csv, json or Markdown table, delimiter, header...; `Enter` right away copies tab-separated), `zY` cell, `gzY` column of the selected rows; `zP`/`gzP` paste from it into the cell /
   selected rows. Uses wl-copy/wl-paste, xclip, xsel or pbcopy/pbpaste (else OSC 52 for copying);
   `RUSTYDATA_COPY` / `RUSTYDATA_PASTE` set other commands.
 - **Functions**: the **Ext** menu (`Alt+x`) lists "all functions" and each extension's functions.
