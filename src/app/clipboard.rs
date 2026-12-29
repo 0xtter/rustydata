@@ -30,6 +30,39 @@ pub(super) fn base64(data: &[u8]) -> String {
 }
 
 impl<B: Backend> App<B> {
+    /// The rows of `select` as text in `format` (tsv, csv, json, md), and how many rows.
+    pub(super) fn rows_text(&mut self, select: String, format: &str) -> Res<(String, usize)> {
+        if format == "md" {
+            let (names, rows): (Vec<String>, Vec<Vec<String>>) = self.bg("copying", move |c| {
+                let mut st = c.prepare(&format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({select})"))?;
+                let rows: Vec<Vec<String>> = st
+                    .query_map([], |r| (0..r.as_ref().column_count()).map(|i| Ok(r.get::<_, Option<String>>(i)?.unwrap_or_default())).collect())?
+                    .collect::<Result<_, _>>()?;
+                Ok((st.column_names(), rows))
+            })?;
+            let cell = |s: &str| s.replace('|', "\\|").replace(['\n', '\r'], " ");
+            let line = |cells: Vec<String>| format!("| {} |\n", cells.join(" | "));
+            let mut text = line(names.iter().map(|n| cell(n)).collect());
+            text += &line(names.iter().map(|_| "---".to_string()).collect());
+            for r in &rows {
+                text += &line(r.iter().map(|v| cell(v)).collect());
+            }
+            return Ok((text, rows.len()));
+        }
+        let opts = match format {
+            "json" => "FORMAT json, ARRAY true",
+            "csv" => "FORMAT csv, HEADER true",
+            _ => "FORMAT csv, DELIMITER '\t', HEADER true",
+        };
+        let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
+        let count = format!("SELECT count(*) FROM ({select})");
+        self.bg_exec("copying", format!("COPY ({select}) TO {} ({opts})", lit(&tmp.to_string_lossy())))?;
+        let n: i64 = self.bg("copying", move |c| c.query_row(&count, [], |r| r.get(0)))?;
+        let text = std::fs::read_to_string(&tmp).map_err(err);
+        let _ = std::fs::remove_file(&tmp);
+        Ok((text?, n as usize))
+    }
+
     /// Copies to the system clipboard: RUSTYDATA_COPY, else wl-copy / xclip / xsel / pbcopy,
     /// else the terminal itself through the OSC 52 escape sequence.
     pub(super) fn sys_copy(&mut self, text: &str) -> Res<()> {

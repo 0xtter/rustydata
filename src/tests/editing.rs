@@ -115,10 +115,18 @@ fn cell_and_system_clipboard() {
     t.keys(&["gk", "zY"]);
     assert_eq!(read(&out), "10");
     // Y: the row as tab-separated text with a header
-    t.keys(&["Y"]);
+    t.keys(&["Y", "Enter"]);
     assert_eq!(read(&out), "name\tcity\tamount\tprice\nalice\tParis\t10\t$1,200.50\n");
+    // other formats, picked by typing
+    t.keys(&["Y", "csv", "Enter"]);
+    assert_eq!(read(&out), "name,city,amount,price\nalice,Paris,10,\"$1,200.50\"\n");
+    t.keys(&["Y", "json", "Enter"]);
+    assert!(read(&out).contains(r#"{"name":"alice","city":"Paris","amount":10,"price":"$1,200.50"}"#), "{}", read(&out));
+    t.keys(&["Y", "md", "Enter"]);
+    assert_eq!(read(&out), "| name | city | amount | price |\n| --- | --- | --- | --- |\n| alice | Paris | 10 | $1,200.50 |\n");
+    assert_eq!(t.app.status, "copied 1 rows to the system clipboard (md)");
     // gY: selected rows; gzY: one column of them
-    t.keys(&["gY"]);
+    t.keys(&["gY", "Enter"]);
     assert_eq!(read(&out).lines().count(), 3, "{}", read(&out));
     t.keys(&["gzY"]);
     assert_eq!(read(&out), "3\n7\n");
@@ -334,15 +342,16 @@ fn regex_extract_capture_and_replace() {
     // g* : replace in the selected rows only, \1 for a group
     t.goto("city");
     t.keys(&["|", "paris", "Enter"]);
-    t.keys(&["g*", "(P)aris", "Enter", r"\1-town", "Enter"]);
+    t.keys(&["g*", "(P)aris", "Tab", r"\1-town", "Enter"]);
     assert_eq!(t.strs("city"), v(&["P-town", "Lyon", "P-town", "NULL", "Lyon"]));
     // an integer column stays an integer
     t.goto("amount");
-    t.keys(&["g*", "0", "Enter", "", "Enter"]);
+    t.keys(&["g*", "0", "Enter"]);
     assert_eq!(t.strs("amount"), v(&["1", "3", "7", "7", "1"]));
     assert_eq!(t.sheet().cols.iter().find(|c| c.name == "amount").unwrap().ty, "BIGINT");
     // gz* : every visible column that can be edited (computed ones are left alone)
-    t.keys(&["gz*", "e", "Enter", "E", "Enter"]);
+    // Shift-Tab goes back to the regex field: "x" is replaced by "e"
+    t.keys(&["gz*", "x", "Tab", "E", "S-Tab", "Bksp", "e", "Enter"]);
     assert_eq!(t.strs("name"), v(&["alicE", "bob", "carol", "dave", "eve"]));
     assert_eq!(t.strs("price_match"), v(&["200.50", "5.00", "12.25", "3.00", "0.75"]));
     t.keys(&["U"]);

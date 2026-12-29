@@ -63,9 +63,8 @@ impl<B: Backend> App<B> {
                 self.open(&p)?;
             }
             "open-file-opts" => {
-                let p = self.ask("open: ", "")?;
-                let o = self.ask("reader options (e.g. sample_size=-1, all_varchar=true): ", "")?;
-                self.open_with(&p, Some(o))?;
+                let v = self.prompt_fields(&[("open: ", ""), ("reader options (Tab, e.g. sample_size=-1): ", "")]).ok_or(CANCELLED)?;
+                self.open_with(&v[0], Some(v[1].clone()))?;
             }
             "save" => self.save()?,
             "reload" => {

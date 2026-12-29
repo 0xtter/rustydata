@@ -85,9 +85,8 @@ impl<B: Backend> App<B> {
                 self.set_current_cell(Some(v))?;
             }
             "subst-regex" | "subst-regex-all" => {
-                let re = self.ask("replace regex: ", "")?;
-                let with = self.ask("replace with: ", "")?;
-                self.subst_regex(&re, &with, cmd == "subst-regex-all")?;
+                let v = self.prompt_fields(&[("replace regex: ", ""), ("with (Tab): ", "")]).ok_or(CANCELLED)?;
+                self.subst_regex(&v[0], &v[1], cmd == "subst-regex-all")?;
             }
             "edit-selected" => {
                 let (c, _) = self.editable_col()?;
@@ -144,17 +143,12 @@ impl<B: Backend> App<B> {
                     self.msg(format!("copied {} values to the system clipboard", values.len()));
                     return Ok(true);
                 }
-                // Rows as tab-separated text with a header.
-                let header = true;
-                let tmp = std::env::temp_dir().join(format!("rustydata-clip-{}.tsv", std::process::id()));
-                let sql = format!("COPY ({select}) TO {} (FORMAT csv, DELIMITER '\t', HEADER {header})", lit(&tmp.to_string_lossy()));
-                self.bg_exec("copying", sql)?;
-                let text = std::fs::read_to_string(&tmp).map_err(err);
-                let _ = std::fs::remove_file(&tmp);
-                let text = text?;
-                let n = text.lines().count().saturating_sub(header as usize);
+                const FORMATS: [&str; 4] = ["tsv   tab-separated, with header (spreadsheets)", "csv   comma-separated, with header", "json  array of objects", "md    Markdown table"];
+                let items: Vec<String> = FORMATS.iter().map(|f| f.to_string()).collect();
+                let format = FORMATS[self.pick("copy as: ", &items).ok_or(CANCELLED)?].split(' ').next().unwrap_or("tsv");
+                let (text, n) = self.rows_text(select, format)?;
                 self.sys_copy(&text)?;
-                self.msg(format!("copied {n} rows to the system clipboard"));
+                self.msg(format!("copied {n} rows to the system clipboard ({format})"));
             }
             "delete-row" | "delete-selected" => {
                 let w = self.rows_cond(cmd == "delete-selected");

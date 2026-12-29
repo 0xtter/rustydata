@@ -237,7 +237,7 @@ fn reader_options_per_file() {
     t.app.open(&p).unwrap();
     assert_eq!(t.sheet().cols[0].ty, "BIGINT", "without the option, DuckDB types the column");
     // zo asks for the options; a wrong one is reported
-    t.keys(&["zo", &p, "Enter", "nosuch_option = 1", "Enter"]);
+    t.keys(&["zo", &p, "Tab", "nosuch_option = 1", "Enter"]);
     assert!(t.app.status.to_lowercase().contains("nosuch_option"), "{}", t.app.status);
     // a JSON whose later rows add a key: sample_size=-1 reads them all to find it
     let mut json = String::new();

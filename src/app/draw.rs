@@ -667,4 +667,75 @@ impl<B: Backend> App<B> {
         }
         result
     }
+
+    /// Several fields on one prompt line: Tab / Shift-Tab go to the next / previous field,
+    /// Up/Down walk the history of the field's kind, Enter gives them all. None when cancelled.
+    pub(super) fn prompt_fields(&mut self, fields: &[(&str, &str)]) -> Option<Vec<String>> {
+        const SEP: &str = "  ";
+        let mut lines: Vec<Line> = fields.iter().map(|(_, init)| Line::new(init)).collect();
+        let pasts: Vec<Vec<String>> = fields.iter().map(|(l, _)| history_key(l).map(|k| self.past(k)).unwrap_or_default()).collect();
+        // per field: where in its history (len = the line being typed, kept in drafts)
+        let mut at: Vec<usize> = pasts.iter().map(|p| p.len()).collect();
+        let mut drafts = vec![String::new(); fields.len()];
+        let mut cur = 0;
+        let result = loop {
+            // the first label is the prompt's; the others are part of the line, the cursor in the current field
+            let mut text = String::new();
+            let mut pos = 0;
+            for (i, l) in lines.iter().enumerate() {
+                if i > 0 {
+                    text += SEP;
+                    text += fields[i].0;
+                }
+                if i == cur {
+                    pos = text.len() + l.byte_pos();
+                }
+                text += &l.string();
+            }
+            self.prompt_line = Some((fields[0].0.to_string(), text, pos));
+            self.prompt_popup = None;
+            self.draw();
+            let k = match self.next_event() {
+                Ev::Event(Event::Key(k)) if k.kind == KeyEventKind::Press => k,
+                Ev::Event(Event::Paste(p)) => {
+                    lines[cur].insert(&p);
+                    continue;
+                }
+                Ev::End => break None,
+                _ => continue,
+            };
+            let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+            let n = fields.len();
+            match k.code {
+                KeyCode::Enter => break Some(lines.iter().map(|l| l.string()).collect::<Vec<_>>()),
+                KeyCode::Esc => break None,
+                KeyCode::Char('c') if ctrl => break None,
+                KeyCode::Tab => cur = (cur + 1) % n,
+                KeyCode::BackTab => cur = (cur + n - 1) % n,
+                KeyCode::Up if at[cur] > 0 => {
+                    if at[cur] == pasts[cur].len() {
+                        drafts[cur] = lines[cur].string();
+                    }
+                    at[cur] -= 1;
+                    lines[cur].set(&pasts[cur][at[cur]]);
+                }
+                KeyCode::Down if at[cur] < pasts[cur].len() => {
+                    at[cur] += 1;
+                    lines[cur].set(if at[cur] == pasts[cur].len() { &drafts[cur] } else { &pasts[cur][at[cur]] });
+                }
+                _ => {
+                    lines[cur].key(&k);
+                }
+            }
+        };
+        self.prompt_line = None;
+        if let Some(values) = &result {
+            for ((l, _), v) in fields.iter().zip(values) {
+                if let Some(k) = history_key(l) {
+                    self.remember(k, v);
+                }
+            }
+        }
+        result
+    }
 }

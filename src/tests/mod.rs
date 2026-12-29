@@ -75,6 +75,8 @@ impl T {
                 "Right" => Some(KeyCode::Right),
                 "Bksp" => Some(KeyCode::Backspace),
                 "F10" => Some(KeyCode::F(10)),
+                "Tab" => Some(KeyCode::Tab),
+                "S-Tab" => Some(KeyCode::BackTab),
                 _ => None,
             };
             let shifted = match *tok {
