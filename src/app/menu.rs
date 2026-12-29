@@ -13,7 +13,7 @@ use Entry::{Cmd, Sub};
 
 /// Menu bar: (label, Alt+ hotkey, entries). Every command of COMMANDS appears exactly once.
 pub const MENU: &[(&str, char, &[Entry])] = &[
-    ("File", 'f', &[Cmd("open-file"), Cmd("open-file-opts"), Cmd("save"), Cmd("reload"), Cmd("quit-sheet"), Cmd("quit-all")]),
+    ("File", 'f', &[Cmd("open-file"), Cmd("open-file-opts"), Cmd("save"), Cmd("save-opts"), Cmd("reload"), Cmd("quit-sheet"), Cmd("quit-all")]),
     (
         "Move",
         'm',

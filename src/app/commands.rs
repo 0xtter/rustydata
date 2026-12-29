@@ -129,6 +129,7 @@ pub const COMMANDS: &[Command] = &[
     any("o", "open-file", "open a file or a directory"),
     any("zo", "open-file-opts", "open a file with extra DuckDB reader options (e.g. sample_size=-1)"),
     any("^S", "save", "save this sheet (csv tsv json jsonl parquet xlsx duckdb)"),
+    any("g^S", "save-opts", "save this sheet, its settings (delimiter, header, quote, COPY options) in a list"),
     table("^R", "reload", "reload this sheet from its file"),
     any("U", "undo", "undo the last change to rows or columns"),
     any("^G", "info", "show sheet info"),

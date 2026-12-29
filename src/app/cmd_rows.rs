@@ -143,10 +143,27 @@ impl<B: Backend> App<B> {
                     self.msg(format!("copied {} values to the system clipboard", values.len()));
                     return Ok(true);
                 }
-                const FORMATS: [&str; 4] = ["tsv   tab-separated, with header (spreadsheets)", "csv   comma-separated, with header", "json  array of objects", "md    Markdown table"];
+                const FORMATS: [&str; 5] = [
+                    "tsv     tab-separated, with header (spreadsheets)",
+                    "csv     comma-separated, with header",
+                    "json    array of objects",
+                    "md      Markdown table",
+                    "custom  delimiter, header, quote... in a list",
+                ];
                 let items: Vec<String> = FORMATS.iter().map(|f| f.to_string()).collect();
                 let format = FORMATS[self.pick("copy as: ", &items).ok_or(CANCELLED)?].split(' ').next().unwrap_or("tsv");
-                let (text, n) = self.rows_text(select, format)?;
+                let opts = match format {
+                    "tsv" => "FORMAT csv, DELIMITER '\t', HEADER true".to_string(),
+                    "csv" => "FORMAT csv, HEADER true".into(),
+                    "json" => "FORMAT json, ARRAY true".into(),
+                    "md" => "md".into(),
+                    _ => {
+                        let mut fields = super::files::csv_fields(false);
+                        self.options_form("copy options: ", "copy", &mut fields, |_| {})?;
+                        super::files::opts_of(None, &fields)
+                    }
+                };
+                let (text, n) = self.rows_text(select, &opts)?;
                 self.sys_copy(&text)?;
                 self.msg(format!("copied {n} rows to the system clipboard ({format})"));
             }

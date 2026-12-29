@@ -62,6 +62,9 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Files**: with no file, rustydata lists the current directory: `Enter` opens a file or a folder,
   `zEnter` asks for extra DuckDB reader options first (`sample_size=-1`, `all_varchar=true`...).
   `o` opens a path, `zo` a path with reader options. Piped input is recognized as JSON, Parquet or CSV.
+  `^S` saves (the format from the extension); `g^S` shows the settings in a list first: path, delimiter
+  (`\t` for a tab), header, quote, text for empty cells and other DuckDB `COPY` options (`COMPRESSION gzip`...).
+  `↑`/`↓` move, `Enter` edits one, `Enter` on "save" saves.
 - **Columns**: `C` lists them, hidden ones last; `e` there changes a column's name, width, hidden or
   key (`hidden` → `false` shows it again), `Enter` goes to it (and shows it if hidden). `gv` shows
   all hidden columns; the header ends with `+N hidden` when some are.
@@ -96,7 +99,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   an object as key/value rows, an array as one row per element.
 - **Clipboard**: `y`/`gy` copy rows, `zy` a cell; `p`/`P` paste rows, `zp` a cell,
   `gzp` into the selected rows. System clipboard: `Y` row, `gY` selected rows (a picker: tab-separated,
-  CSV, JSON or Markdown table; `Enter` takes tab-separated), `zY` cell, `gzY` column of the selected rows; `zP`/`gzP` paste from it into the cell /
+  CSV, JSON, Markdown table or custom: delimiter, header... in the same list as `g^S`; `Enter` takes tab-separated), `zY` cell, `gzY` column of the selected rows; `zP`/`gzP` paste from it into the cell /
   selected rows. Uses wl-copy/wl-paste, xclip, xsel or pbcopy/pbpaste (else OSC 52 for copying);
   `RUSTYDATA_COPY` / `RUSTYDATA_PASTE` set other commands.
 - **Functions**: the **Ext** menu (`Alt+x`) lists "all functions" and each extension's functions.

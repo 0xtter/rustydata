@@ -125,6 +125,9 @@ fn cell_and_system_clipboard() {
     t.keys(&["Y", "md", "Enter"]);
     assert_eq!(read(&out), "| name | city | amount | price |\n| --- | --- | --- | --- |\n| alice | Paris | 10 | $1,200.50 |\n");
     assert_eq!(t.app.status, "copied 1 rows to the system clipboard (md)");
+    // custom: the delimiter (and header...) set in a list
+    t.keys(&["Y", "custom", "Enter", "Up", "Enter", "^u", "|", "Enter", "copy", "Enter"]);
+    assert_eq!(read(&out), "name|city|amount|price\nalice|Paris|10|$1,200.50\n");
     // gY: selected rows; gzY: one column of them
     t.keys(&["gY", "Enter"]);
     assert_eq!(read(&out).lines().count(), 3, "{}", read(&out));

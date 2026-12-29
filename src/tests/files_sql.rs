@@ -26,6 +26,19 @@ fn save_and_reload_formats() {
     assert_eq!(t.app.status, "not saved");
     t.keys(&["^s", "^u", "x.weird", "Enter"]);
     assert!(t.app.status.contains("cannot save"));
+    // g^S: the settings in a list (Up moves down it, Enter edits one, "save" saves)
+    let path = format!("{dir}/semi.csv");
+    t.keys(&["g", "^s", "Up", "Enter", "^u", &path, "Enter",
+        "Up", "Enter", "^u", ";", "Enter", "Up", "Enter", "^u", "false", "Enter", "Up", "Up", "Enter", "NA", "Enter", "save", "Enter"]);
+    assert_eq!(t.app.status, format!("saved {path}"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "eve;Lyon;1\nbob;Lyon;3\ncarol;Paris;7\ndave;NA;7\nalice;Paris;10\n");
+    // a .tsv path: the delimiter follows (a tab), the header is on by default
+    let path = format!("{dir}/tab.tsv");
+    t.keys(&["g", "^s", "Up", "Enter", "^u", &path, "Enter", "save", "Enter"]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().next(), Some("name\tcity\tamount"));
+    // Esc closes the list without saving
+    t.keys(&["g", "^s", "Esc"]);
+    assert_eq!(t.app.status, "cancelled");
     // reload restores the file
     t.keys(&["^r"]);
     assert_eq!(t.strs("name"), v(&["alice", "bob", "carol", "dave", "eve"]));

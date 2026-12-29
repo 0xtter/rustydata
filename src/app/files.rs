@@ -3,28 +3,80 @@
 use super::*;
 
 /// The statement saving `select` to `path`, by extension.
-pub fn export_sql(path: &str, select: &str, table: &str) -> Res<String> {
-    let opts = match loader::extension(path).as_str() {
+/// `opts`: COPY options to use instead of the ones the extension gives.
+pub fn export_sql(path: &str, select: &str, table: &str, opts: Option<&str>) -> Res<String> {
+    let Some(default) = copy_opts(path)? else {
+        return Ok(format!(
+            "ATTACH {} AS __rd_out; CREATE OR REPLACE TABLE __rd_out.{} AS {select}; DETACH __rd_out;",
+            lit(path),
+            q(table)
+        ));
+    };
+    Ok(format!("COPY ({select}) TO {} ({})", lit(path), opts.unwrap_or(default)))
+}
+
+/// The COPY options for a file, by its extension; None for a DuckDB database (not a COPY).
+fn copy_opts(path: &str) -> Res<Option<&'static str>> {
+    Ok(Some(match loader::extension(path).as_str() {
         "csv" | "txt" => "FORMAT csv, HEADER true",
         "tsv" | "tab" => "FORMAT csv, HEADER true, DELIMITER '\t'",
         "json" => "FORMAT json, ARRAY true",
         "jsonl" | "ndjson" => "FORMAT json",
         "parquet" | "pq" => "FORMAT parquet",
         "xlsx" => "FORMAT xlsx, HEADER true",
-        "duckdb" | "ddb" | "db" => {
-            return Ok(format!(
-                "ATTACH {} AS __rd_out; CREATE OR REPLACE TABLE __rd_out.{} AS {select}; DETACH __rd_out;",
-                lit(path),
-                q(table)
-            ));
-        }
+        "duckdb" | "ddb" | "db" => return Ok(None),
         e => return Err(format!("cannot save .{e} files (csv tsv json jsonl parquet xlsx duckdb)")),
+    }))
+}
+
+/// Settings of a text (CSV) output, as shown in the options list: (name, value).
+pub(super) fn csv_fields(tab: bool) -> Vec<(String, String)> {
+    let f = |n: &str, v: &str| (n.to_string(), v.to_string());
+    vec![f("delimiter", if tab { "\\t" } else { "," }), f("header", "true"), f("quote", "\""), f("null as", ""), f("other COPY options", "")]
+}
+
+/// The save settings that fit the path (`fields[0]`): CSV ones for csv/tsv, other COPY options
+/// for the other COPY formats, none for a database or a script. Values already set are kept.
+fn save_fields(fields: &mut Vec<(String, String)>) {
+    let ext = loader::extension(&fields[0].1);
+    let tab = matches!(ext.as_str(), "tsv" | "tab");
+    let mut want: Vec<(String, String)> = match ext.as_str() {
+        "csv" | "txt" | "tsv" | "tab" => csv_fields(tab),
+        "duckdb" | "ddb" | "db" | "sql" => vec![],
+        _ => vec![("other COPY options".into(), String::new())],
     };
-    Ok(format!("COPY ({select}) TO {} ({opts})", lit(path)))
+    for w in &mut want {
+        if let Some(old) = fields.iter().find(|f| f.0 == w.0) {
+            // the default delimiter follows the extension (.csv ↔ .tsv)
+            if !(w.0 == "delimiter" && (old.1 == "," || old.1 == "\\t")) {
+                w.1 = old.1.clone();
+            }
+        }
+    }
+    fields.truncate(1);
+    fields.extend(want);
+}
+
+/// COPY options from the options list: the CSV settings when there are, then the other options.
+pub(super) fn opts_of(base: Option<&str>, fields: &[(String, String)]) -> String {
+    let get = |n: &str| fields.iter().find(|f| f.0 == n).map(|f| f.1.as_str());
+    let mut o: Vec<String> = match get("delimiter") {
+        Some(d) => vec![
+            "FORMAT csv".into(),
+            format!("DELIMITER {}", lit(&d.replace("\\t", "\t"))),
+            format!("HEADER {}", get("header").unwrap_or("true")),
+            format!("QUOTE {}", lit(get("quote").unwrap_or("\""))),
+            format!("NULLSTR {}", lit(get("null as").unwrap_or(""))),
+        ],
+        None => base.into_iter().map(String::from).collect(),
+    };
+    o.extend(get("other COPY options").map(str::trim).filter(|x| !x.is_empty()).map(String::from));
+    o.join(", ")
 }
 
 impl<B: Backend> App<B> {
-    pub(super) fn save(&mut self) -> Res<()> {
+    /// `with_opts`: the settings (path, delimiter, header...) in a list to change before saving.
+    pub(super) fn save(&mut self, with_opts: bool) -> Res<()> {
         let s = self.sh();
         let default = format!("{}.csv", s.name);
         let cols: Vec<String> = s.vis().iter().map(|&i| s.cols[i].aliased()).collect();
@@ -34,8 +86,17 @@ impl<B: Backend> App<B> {
         let select = format!("SELECT {} FROM {}{}", cols.join(", "), s.table.q(), s.table.order());
         let tname = s.name.clone();
         let script = self.setup.iter().cloned().chain(s.sql_lines()).collect::<Vec<_>>().join("\n") + "\n";
-        let path = self.ask("save to: ", &default)?;
-        let sql = if loader::extension(&path) == "sql" { None } else { Some(export_sql(&path, &select, &tname)?) };
+        let (path, opts) = if with_opts {
+            let mut fields = vec![("path".to_string(), default)];
+            save_fields(&mut fields);
+            self.options_form("save options: ", "save", &mut fields, save_fields)?;
+            let path = fields[0].1.clone();
+            let opts = copy_opts(&path).ok().flatten().map(|base| opts_of(Some(base), &fields[1..]));
+            (path, opts)
+        } else {
+            (self.ask("save to: ", &default)?, None)
+        };
+        let sql = if loader::extension(&path) == "sql" { None } else { Some(export_sql(&path, &select, &tname, opts.as_deref())?) };
         if std::path::Path::new(&path).exists() && self.ask(&format!("{path} exists, overwrite? (y/n) "), "")? != "y" {
             return Err("not saved".into());
         }

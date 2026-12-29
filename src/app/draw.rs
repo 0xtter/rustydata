@@ -502,8 +502,12 @@ impl<B: Backend> App<B> {
     /// Fuzzy picker: typing filters `items` (in the window above the prompt), Up/Down choose,
     /// Enter returns the chosen item's index, Esc None.
     pub(super) fn pick(&mut self, label: &str, items: &[String]) -> Option<usize> {
+        self.pick_from(label, items, 0)
+    }
+
+    /// `pick` with item `sel` chosen at first.
+    pub(super) fn pick_from(&mut self, label: &str, items: &[String], mut sel: usize) -> Option<usize> {
         let mut q = Line::new("");
-        let mut sel = 0;
         let result = loop {
             let hits = line::ranked(items, &q.string(), false);
             sel = sel.min(hits.len().saturating_sub(1));
@@ -666,6 +670,31 @@ impl<B: Backend> App<B> {
             self.remember(k, entry);
         }
         result
+    }
+
+    /// A list of settings (name: value), like the aggregator list: Up/Down move, Enter on a
+    /// setting edits its value, Enter on the first entry (`go`) accepts them all; Esc cancels.
+    /// `fix` runs after each change (e.g. a new file extension changes the settings shown).
+    pub(super) fn options_form(&mut self, label: &str, go: &str, fields: &mut Vec<(String, String)>, fix: fn(&mut Vec<(String, String)>)) -> Res<()> {
+        let mut sel = 0;
+        loop {
+            let width = fields.iter().map(|f| f.0.len()).max().unwrap_or(0);
+            let shown = |v: &str| if v.is_empty() { "(none)".to_string() } else { v.to_string() };
+            let items: Vec<String> = std::iter::once(format!("▶ {go}")).chain(fields.iter().map(|(n, v)| format!("  {n:<width$}  {}", shown(v)))).collect();
+            match self.pick_from(label, &items, sel).ok_or(CANCELLED)? {
+                0 => return Ok(()),
+                i => {
+                    sel = i;
+                    let (name, value) = fields[i - 1].clone();
+                    // Esc while editing keeps the old value and goes back to the list
+                    if let Some(v) = self.prompt(&format!("{name}: "), &value, None) {
+                        fields[i - 1].1 = v;
+                        fix(fields);
+                        sel = sel.min(fields.len());
+                    }
+                }
+            }
+        }
     }
 
     /// Several fields on one prompt line: Tab / Shift-Tab go to the next / previous field,
