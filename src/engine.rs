@@ -217,6 +217,8 @@ impl Column {
             Some(Cast::Float) => format!("TRY_CAST({r} AS DOUBLE)"),
             // date and time: a date alone becomes midnight
             Some(Cast::Date) => format!("TRY_CAST({r} AS TIMESTAMP)"),
+            // a JSON string becomes its text, without the JSON quotes
+            Some(Cast::Str) if Kind::of_sql(&self.ty) == Kind::Json => format!("CASE json_type({r}) WHEN 'VARCHAR' THEN json_extract_string({r}, '$') ELSE CAST({r} AS VARCHAR) END"),
             Some(Cast::Str) => format!("CAST({r} AS VARCHAR)"),
             // Strips currency symbols and thousands separators.
             Some(Cast::Currency) => format!("TRY_CAST(regexp_replace(CAST({r} AS VARCHAR), '[^0-9.eE+-]', '', 'g') AS DOUBLE)"),

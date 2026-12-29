@@ -84,6 +84,10 @@ fn describe_columns_sheets_help_rowview() {
     t.keys(&["Enter"]);
     assert_eq!(t.strs("column"), v(&["name", "city", "amount", "price"]));
     assert_eq!(t.strs("value"), v(&["alice", "Paris", "10", "$1,200.50"]));
+    // as text, a JSON string is its text, not its quoted JSON
+    t.goto("value");
+    t.keys(&["~"]);
+    assert_eq!(t.strs("value"), v(&["alice", "Paris", "10", "$1,200.50"]));
     t.keys(&["q", "^h"]);
     assert_eq!(t.sheet().nrows as usize, COMMANDS.len());
     t.keys(&["q", "S"]);
