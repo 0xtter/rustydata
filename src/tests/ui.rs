@@ -356,14 +356,14 @@ fn graphs_follow_the_key_columns() {
     // g.: every numeric column (price only, amount is the key)
     t.keys(&["q", "g."]);
     assert!(t.screen().contains("price by amount"), "{}", t.screen());
-    // points need numbers
+    // a text column against a number key: stacked bars, one color per name
     t.keys(&["q"]);
     t.goto("name");
     t.keys(&["."]);
-    assert!(t.app.status.contains("name is not a number"), "{}", t.app.status);
+    assert!(t.screen().contains("rows by amount and name"), "{}", t.screen());
     // z.: the settings in a list (typing filters it), kept for the session: a distribution even
     // with keys, 2 bars, in label order (all names count 1: alice and bob)
-    t.keys(&["z.", "Up", "Enter", "distribution", "Enter", "bars shown", "Enter", "^u", "2", "Enter", "sorted", "Enter", "label", "Enter", "plot", "Enter"]);
+    t.keys(&["q", "z.", "Up", "Enter", "distribution", "Enter", "bars shown", "Enter", "^u", "2", "Enter", "sorted", "Enter", "label", "Enter", "plot", "Enter"]);
     let s = t.screen();
     assert!(s.contains("name: distribution") && s.contains("alice") && s.contains("bob") && !s.contains("carol"), "{s}");
     t.keys(&["q", "."]);
@@ -373,3 +373,29 @@ fn graphs_follow_the_key_columns() {
     assert!(t.app.status.contains("bars shown: a number above 0"), "{}", t.app.status);
 }
 
+
+#[test]
+fn stacked_bars_over_a_date_key() {
+    let mut t = T::new("stacked");
+    let p = t.file("ev.csv", "day,type\n2024-01-01,err\n2024-01-01,ok\n2024-01-01,ok\n2024-01-03,err\n2024-01-04,warn\n");
+    t.app.open(&p).unwrap();
+    t.goto("day");
+    t.keys(&["!"]);
+    t.goto("type");
+    // a date key and a text column: bars over time, one color per type
+    t.keys(&["."]);
+    let s = t.screen();
+    assert!(s.contains("rows by day and type") && s.contains("■ ok") && s.contains("■ err") && s.contains("2024-01-01"), "{s}");
+    let Some(crate::app::graph::Graph::Stacked { series, groups, .. }) = &t.app.graph else { panic!("{s}") };
+    assert_eq!(series, &["err", "ok", "warn"]);
+    assert_eq!(groups.iter().map(|g| g.1.iter().sum::<f64>()).sum::<f64>(), 5.0);
+    // one bar per day, the empty day too, each split by type
+    t.keys(&["q", "z.", "interval", "Enter", "^u", "day", "Enter", "series", "Enter", "^u", "2", "Enter", "plot", "Enter"]);
+    let Some(crate::app::graph::Graph::Stacked { series, groups: g2, .. }) = &t.app.graph else { panic!("{}", t.screen()) };
+    assert_eq!(series, &["err", "ok", "(other)"]);
+    let days: Vec<(&str, &[f64])> = g2.iter().map(|g| (g.0.as_str(), g.1.as_slice())).collect();
+    assert_eq!(days, [("2024-01-01", &[1.0, 2.0, 0.0][..]), ("2024-01-02", &[0.0, 0.0, 0.0]), ("2024-01-03", &[1.0, 0.0, 0.0]), ("2024-01-04", &[0.0, 0.0, 1.0])]);
+    // too many intervals
+    t.keys(&["q", "z.", "interval", "Enter", "^u", "1 second", "Enter", "plot", "Enter"]);
+    assert!(t.app.status.contains("more than 1000 intervals"), "{}", t.app.status);
+}

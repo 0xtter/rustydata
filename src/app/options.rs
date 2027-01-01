@@ -23,7 +23,7 @@ fn choices(name: &str) -> &'static [&'static str] {
         "header" | "all as text" | "dot matches line breaks" | "^ $ match each line" | "literal text" => &["true", "false"],
         "header row" => &["auto", "true", "false"],
         "join type" => &["inner", "outer", "full", "append"],
-        "chart" => &["auto", "distribution", "bars", "points"],
+        "chart" => &["auto", "distribution", "bars", "points", "stacked"],
         "points drawn as" => &["dots", "lines"],
         "bars sorted by" => &["value", "label"],
         "case" => &["auto", "ignore", "match"],

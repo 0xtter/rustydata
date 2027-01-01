@@ -40,11 +40,13 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   `Shift+Space` as a plain space; in kitty, add `map shift+space send_text all \x1b[32;2u` to `kitty.conf`.
 - **Graphs**: `.` graphs the cursor column against the key columns (`!`): no key, its distribution (bins
   for numbers and dates, most frequent values for text); a number or date key, points (x: the key; the other
-  keys give one colored series per value); only text keys, bars of the column's aggregators (`+`, one series each; sum by
+  keys give one colored series per value), or for a text column, stacked bars: the rows of each interval
+  of the key, one color per value of the column (the most frequent ones, the rest as `(other)`); only text keys, bars of the column's aggregators (`+`, one series each; sum by
   default) per value. `g.` does it for every visible numeric column. `q` or `Esc` closes the graph.
-  `z.` shows the graph settings in a list first: chart (auto, distribution, bars, points), bins, bars
-  shown and their order (value or label), series shown, points per series, dots or lines. They stay
-  for `.` and `g.` until rustydata quits.
+  `z.` shows the graph settings in a list first: chart (auto, distribution, bars, points, stacked), bins, bars
+  shown and their order (value or label), series shown, points per series, dots or lines, and the
+  interval of stacked bars (`auto`: a round one that fits the width; `1 hour`, `day`, `7 days`,
+  `month`... for a date key, a number for a number key). They stay for `.` and `g.` until rustydata quits.
 - **Regex**: `;` adds a column with the part of the cursor column matching a regex, `z;` one column per capture
   group (`(?P<name>...)` names it), `:` the column split on a regex (a list: `zM` unfurls it into rows); `g*` replaces a regex in the selected rows (`\1` for a group), `gz*` in
   every visible column. `z/` sets how every regex matches (search, select, column names too): case

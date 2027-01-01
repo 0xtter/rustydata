@@ -26,7 +26,7 @@ mod files; // opening and saving files
 mod history; // prompt history, kept between runs
 mod line; // the prompt line editor (shell keys) and fuzzy history search
 mod menu; // the menu bar and its submenus
-mod graph; // graphs of columns against the key columns
+pub(crate) mod graph; // graphs of columns against the key columns
 mod mouse; // clicks and the wheel
 mod options; // settings lists (save, copy, open, graph, regex)
 mod sheet; // Sheet: rows cache, columns, layout
