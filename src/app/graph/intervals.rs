@@ -1,6 +1,6 @@
 //! Interval charts: the rows (or a column's sum, mean...) per interval of a date or number column,
 //! one series per value of the split columns (the most frequent ones, the rest as "(other)"),
-//! drawn as stacked bars, 100% bars or lines (`Body::Columns`; the frame and panel: `view.rs`).
+//! drawn as stacked, 100% or overlaid bars, or lines (`Body::Columns`; the frame and panel: `view.rs`).
 
 use super::*;
 use ratatui::buffer::Buffer;
@@ -126,6 +126,7 @@ impl<B: Backend> App<B> {
         let draw = match o.draw.as_str() {
             "stacked bars" => Draw::Stacked,
             "100% bars" => Draw::Percent,
+            "overlaid bars" => Draw::Overlaid,
             "lines" => Draw::Lines,
             // a mean or a max does not stack
             _ if additive => Draw::Stacked,
@@ -221,7 +222,9 @@ impl Graph {
     pub(super) fn columns(&self, draw: Draw, buf: &mut Buffer, area: Rect, ascii: bool) {
         let dim = DIM;
         let n = self.groups.len();
-        let top_total = (0..n).map(|g| self.values(g).iter().filter(|v| !v.is_nan()).sum::<f64>()).fold(0.0, f64::max);
+        // the highest bar: a total, or overlaid the largest value
+        let height = |vs: Vec<f64>| if draw == Draw::Overlaid { vs.into_iter().filter(|v| !v.is_nan()).fold(0.0, f64::max) } else { vs.into_iter().filter(|v| !v.is_nan()).sum() };
+        let top_total = (0..n).map(|g| height(self.values(g))).fold(0.0, f64::max);
         let (top, step) = if draw == Draw::Percent { (100.0, 25.0) } else { ticks(top_total) };
         let tick_labels: Vec<(f64, String)> = (0..=((top / step).round() as usize)).map(|i| (i as f64 * step, fmt_num(i as f64 * step))).collect();
         let yw = tick_labels.iter().map(|l| l.1.chars().count()).max().unwrap_or(1) as u16 + 1;
@@ -261,11 +264,16 @@ impl Graph {
             // a color per half line from the bottom, rounded on the running total so the
             // segments add up to the bar
             let (mut cum, mut fill, vals) = (0.0, vec![], self.values(g));
+            let mut others: Vec<usize> = (0..vals.len()).filter(|&i| Some(i) != self.sel).collect();
+            if draw == Draw::Overlaid {
+                // each from 0: the smaller ones first, in front of the larger ones
+                others.sort_by(|&a, &b| vals[a].total_cmp(&vals[b]));
+            }
             // the picked series at the bottom, so its heights read from 0
-            for i in self.sel.into_iter().chain((0..vals.len()).filter(|&i| Some(i) != self.sel)) {
+            for i in self.sel.into_iter().chain(others) {
                 let v = vals[i];
                 if !v.is_nan() {
-                    cum += v;
+                    cum = if draw == Draw::Overlaid { v } else { cum + v };
                     fill.resize(half(cum).max(fill.len()), self.color(i));
                 }
             }

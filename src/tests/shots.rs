@@ -192,7 +192,7 @@ fn readme_screenshots() {
         ("frequency", "frequency of a column (F)", &["status"], &["F"], false),
         ("over-time", "rows over time, one color per status (! on date, . on status)", &["date", "!", "status"], &[".", "l", "l", "l", "l", "l", "l", "l", "l"], false),
         ("lines", "amount per week, one line per region (z.)", &["region", "!", "date", "!", "amount"], &["z.", "chart", "Enter", "intervals", "Enter", "intervals drawn", "Enter", "lines", "Enter", "interval", "Enter", "^u", "7 days", "Enter", "plot", "Enter", "End", "h", "h", "h"], false),
-        ("picked", "one series picked (Tab), zoomed to weeks (+)", &["date", "!", "product"], &[".", "+", "Tab", "Tab", "End", "h", "h", "h", "h"], false),
+        ("picked", "overlaid bars, one series picked (Tab), zoomed to weeks (+)", &["date", "!", "product"], &["z.", "intervals drawn", "Enter", "overlaid", "Enter", "plot", "Enter", "+", "Tab", "Tab", "End", "h", "h", "h", "h"], false),
         ("settings","graph settings (z.)", &["date", "!", "status"], &["z."], true),
         ("bars", "sum and mean of amount per product (! on product, + mean, .)", &["product", "!", "amount"], &["+", "sum", "Enter", "+", "mean", "Enter", ".", "j", "j"], false),
         ("distribution", "distribution of a column (.)", &["amount"], &[".", "j", "j", "j"], false),

@@ -70,7 +70,7 @@ pub struct GraphOpts {
     pub interval: Option<String>,
     /// What an interval shows: `count` (rows), an aggregator of the cursor column, or `auto`.
     pub value: String,
-    /// `stacked bars`, `100% bars`, `lines` or `auto` (bars for counts and sums, lines otherwise).
+    /// `stacked bars`, `overlaid bars`, `100% bars`, `lines` or `auto` (bars for counts and sums, lines otherwise).
     pub draw: String,
     /// Each interval adds up the ones before it.
     pub cumulative: bool,

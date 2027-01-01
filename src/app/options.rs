@@ -25,7 +25,7 @@ fn choices(name: &str) -> &'static [&'static str] {
         "join type" => &["inner", "outer", "full", "append"],
         "chart" => &["auto", "distribution", "bars", "points", "intervals"],
         "interval value" => &["auto", "count", "sum", "mean", "min", "max", "median"],
-        "intervals drawn as" => &["auto", "stacked bars", "100% bars", "lines"],
+        "intervals drawn as" => &["auto", "stacked bars", "overlaid bars", "100% bars", "lines"],
         "points drawn as" => &["dots", "lines"],
         "bars sorted by" => &["value", "label"],
         "case" => &["auto", "ignore", "match"],

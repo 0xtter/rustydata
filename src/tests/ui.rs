@@ -444,6 +444,9 @@ fn interval_charts_over_a_date() {
     // 100% bars: the panel keeps the true values
     t.keys(&["q", "z.", "intervals drawn", "Enter", "100%", "Enter", "plot", "Enter"]);
     assert!(t.screen().contains("100"), "{}", t.screen());
+    // overlaid bars: each from 0, so the axis goes to the largest value (2), not the total (3)
+    t.keys(&["q", "z.", "intervals drawn", "Enter", "overlaid", "Enter", "plot", "Enter"]);
+    assert!(t.screen().contains("1.5"), "{}", t.screen());
     // a numeric column: its sum per interval (by the other keys: none), its mean as lines
     t.keys(&["q", "z.", "intervals drawn", "Enter", "auto", "Enter", "plot", "Enter", "q"]);
     t.goto("ms");

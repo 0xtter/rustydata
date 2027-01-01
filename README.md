@@ -19,7 +19,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 | ![Rows over time by status](docs/screenshots/over-time.svg) Rows over time, one color per value (`.`) | ![Lines per region](docs/screenshots/lines.svg) A sum per week, one line per region (`z.`) |
 | ![Bars per product](docs/screenshots/bars.svg) Aggregators per value of a key (`.`) | ![Distribution](docs/screenshots/distribution.svg) The distribution of a column (`.`) |
 | ![Graph settings](docs/screenshots/settings.svg) The graph settings (`z.`) | ![An SQL query](docs/screenshots/sql.svg) Any SQL on the sheets (`X`) |
-| ![One series picked](docs/screenshots/picked.svg) One series picked (`Tab`), zoomed in (`+`) | |
+| ![One series picked](docs/screenshots/picked.svg) Overlaid bars, one series picked (`Tab`), zoomed in (`+`) | |
 
 ## Building
 
@@ -74,9 +74,9 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   intervals), bins, bars shown and their order (value or label), series shown, points per series,
   dots or lines; for interval charts, the interval (`auto`, or `1 hour`, `day`, `7 days`, `month`...
   for a date, a number for a number), the value (count, sum, mean, min, max, median of the cursor
-  column), drawn as stacked bars, 100% bars (each series' share) or lines (one color per series; the
-  default for mean, min...), and cumulative (each interval adds up the ones before). They stay for
-  `.` and `g.` until rustydata quits.
+  column), drawn as stacked bars, overlaid bars (each series from 0, the smaller in front), 100% bars
+  (each series' share) or lines (one color per series; the default for mean, min...), and
+  cumulative (each interval adds up the ones before). They stay for `.` and `g.` until rustydata quits.
 - **Regex**: `;` adds a column with the part of the cursor column matching a regex, `z;` one column per capture
   group (`(?P<name>...)` names it), `:` the column split on a regex (a list: `zM` unfurls it into rows); `g*` replaces a regex in the selected rows (`\1` for a group), `gz*` in
   every visible column. `z/` sets how every regex matches (search, select, column names too): case

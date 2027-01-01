@@ -47,6 +47,8 @@ pub enum Draw {
     Stacked,
     /// Each bar is 100%: the share of each series.
     Percent,
+    /// Every series from 0, the smaller ones in front.
+    Overlaid,
     Lines,
 }
 
