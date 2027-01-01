@@ -2,6 +2,7 @@
 //! No key: the column's distribution. A number or date key: points, one series per value of the
 //! other keys. Only other keys: bars of each column's aggregator per value. The data is fetched
 //! once, by DuckDB (bins, groups, a sample of the points), then drawn with ratatui's widgets.
+//! Every graph shares one frame, panel and keys (`view.rs`).
 //! A date column, or a text column against a number or date key: the rows per interval
 //! (`intervals.rs`), one color per value, as bars or lines.
 //! `z.` changes the settings (chart type, bins, bars, series, points, lines, interval) for the session.
@@ -9,10 +10,14 @@
 use super::*;
 
 mod intervals; // the rows per interval of a date or number, drawn as bars or lines
+mod view; // the frame, panel and keys every graph shares
+
+use view::{Body, Draw, Scale, OTHER};
+pub use view::Graph;
 use ratatui::layout::Direction;
 use ratatui::symbols::Marker;
 use ratatui::text::Line;
-use ratatui::widgets::{Axis, Bar, BarChart, BarGroup, Chart, Dataset, GraphType, LegendPosition};
+use ratatui::widgets::{Axis, Bar, BarChart, BarGroup, Chart, Dataset, GraphType};
 
 /// Most bins of a distribution when they fit the height (`auto`).
 const BINS: usize = 20;
@@ -112,21 +117,6 @@ impl GraphOpts {
             cumulative: get("cumulative") == "true",
         })
     }
-}
-
-pub enum Graph {
-    Points { title: String, x: Scale, y: Scale, series: Vec<(String, Vec<(f64, f64)>)>, lines: bool },
-    /// One group per label, one bar per series in each.
-    Bars { title: String, series: Vec<String>, groups: Vec<(String, Vec<f64>)> },
-    Intervals(intervals::Intervals),
-}
-
-/// An axis: its name, bounds and three labels (low, middle, high).
-pub struct Scale {
-    name: String,
-    lo: f64,
-    hi: f64,
-    labels: Vec<String>,
 }
 
 fn is_date(c: &Column) -> bool {
@@ -235,10 +225,9 @@ impl<B: Backend> App<B> {
                 self.bars(&ys, &keys, &cat_expr(&keys), &t)?
             }
         };
-        let hint = if matches!(graph, Graph::Intervals(_)) { "←/→ moves between intervals, ↑/↓ scrolls the legend, q or Esc closes the graph" } else { "q or Esc closes the graph" };
         self.graph = Some(graph);
         if self.status.is_empty() {
-            self.msg(hint);
+            self.msg("q or Esc closes the graph");
         }
         Ok(())
     }
@@ -270,7 +259,8 @@ impl<B: Backend> App<B> {
         if rows.is_empty() {
             return Err(format!("{} has no values", c.name));
         }
-        Ok(Graph::Bars { title, series: vec!["rows".into()], groups: rows.into_iter().map(|(l, n)| (l, vec![n])).collect() })
+        let groups = rows.into_iter().map(|(l, n)| (l, vec![n])).collect();
+        Ok(Graph { ranges: c.kind().numeric() || is_date(c), ..Graph::new(title, vec!["rows".into()], groups, Body::Rows) })
     }
 
     fn points(&mut self, x: &Column, ys: &[Column], cat: &str, t: &str) -> Res<Graph> {
@@ -329,13 +319,14 @@ impl<B: Backend> App<B> {
         if shown.0 < shown.1 {
             title.push_str(&format!("  (a sample of {} points of {})", shown.0, shown.1));
         }
-        Ok(Graph::Points {
-            title,
+        let (labels, points): (Vec<String>, Vec<Vec<(f64, f64)>>) = series.into_iter().unzip();
+        let body = Body::Points {
             x: Scale { name: x.name.clone(), lo: xlo, hi: xhi, labels: xlabels },
             y: Scale { name: names.join(", "), lo: ylo, hi: yhi, labels: ticks(ylo, yhi).iter().map(|v| fmt_num(*v)).collect() },
-            series,
+            points,
             lines: o.lines,
-        })
+        };
+        Ok(Graph { what: "points".into(), additive: false, ..Graph::new(title, labels, vec![], body) })
     }
 
     fn bars(&mut self, ys: &[Column], cats: &[Column], cat: &str, t: &str) -> Res<Graph> {
@@ -356,68 +347,8 @@ impl<B: Backend> App<B> {
         })?;
         let names: Vec<&str> = cats.iter().map(|c| c.name.as_str()).collect();
         let series: Vec<String> = aggs.into_iter().map(|a| a.0).collect();
-        Ok(Graph::Bars { title: format!("{} by {}", series.join(", "), names.join(", ")), series, groups: rows })
-    }
-}
-
-impl Graph {
-    pub fn render(&self, f: &mut ratatui::Frame, area: Rect, ascii: bool) {
-        let block = |title: &str| ratatui::widgets::Block::bordered().title(format!(" {title} "));
-        match self {
-            Graph::Points { title, x, y, series, lines } => {
-                let marker = if ascii { Marker::Dot } else { Marker::Braille };
-                let sets: Vec<Dataset> = series
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (name, pts))| {
-                        let kind = if *lines { GraphType::Line } else { GraphType::Scatter };
-                        let d = Dataset::default().marker(marker).graph_type(kind).style(Style::new().fg(COLORS[i % COLORS.len()])).data(pts);
-                        if name.is_empty() { d } else { d.name(name.clone()) }
-                    })
-                    .collect();
-                let axis = |s: &Scale| Axis::default().title(s.name.clone()).bounds([s.lo, s.hi]).labels(s.labels.clone());
-                let half = ratatui::layout::Constraint::Ratio(1, 2);
-                let chart = Chart::new(sets).block(block(title)).x_axis(axis(x)).y_axis(axis(y)).legend_position(Some(LegendPosition::TopRight)).hidden_legend_constraints((half, half));
-                f.render_widget(chart, area);
-            }
-            Graph::Intervals(iv) => iv.render(f, area, ascii),
-            Graph::Bars { title, series, groups } => {
-                // bars take integers: each series scaled to its own largest value (they can be in
-                // different units), the true value written on the bar
-                let max: Vec<f64> = (0..series.len()).map(|i| groups.iter().filter_map(|g| g.1.get(i).copied()).fold(0.0, f64::max).max(f64::MIN_POSITIVE)).collect();
-                let scaled = |i: usize, v: f64| (v.max(0.0) / max[i] * 1_000_000.0) as u64;
-                // title, then each series in its color when there are several
-                let mut head = vec![ratatui::text::Span::raw(format!(" {title} "))];
-                if series.len() > 1 {
-                    for (i, s) in series.iter().enumerate() {
-                        head.push(ratatui::text::Span::styled(format!(" {} {s} ", if ascii { "#" } else { "■" }), Style::new().fg(COLORS[i % COLORS.len()])));
-                    }
-                }
-                let one = series.len() == 1;
-                let mut chart = BarChart::default()
-                    .block(ratatui::widgets::Block::bordered().title(Line::from(head)))
-                    .direction(Direction::Horizontal)
-                    .bar_width(1)
-                    .bar_gap(0)
-                    .group_gap(if one { 0 } else { 1 })
-                    .max(1_000_000);
-                for (label, vals) in groups {
-                    let bars: Vec<Bar> = vals
-                        .iter()
-                        .enumerate()
-                        .map(|(i, v)| {
-                            // the value's label on the first bar of its group
-                            let b = Bar::default().value(scaled(i, *v)).text_value(fmt_num(*v)).style(Style::new().fg(COLORS[i % COLORS.len()]));
-                            b.label(Line::from(if i == 0 { label.clone() } else { String::new() }))
-                        })
-                        .collect();
-                    chart = chart.data(BarGroup::default().bars(&bars));
-                }
-                if ascii {
-                    chart = chart.bar_set(ratatui::symbols::bar::Set { full: "#", seven_eighths: "#", three_quarters: "#", five_eighths: "#", half: "#", three_eighths: "#", one_quarter: "#", one_eighth: "#", empty: " " });
-                }
-                f.render_widget(chart, area);
-            }
-        }
+        let title = format!("{} by {}", series.join(", "), names.join(", "));
+        let additive = series.iter().all(|s| s.starts_with("sum ") || s.starts_with("count "));
+        Ok(Graph { what: series.join(", "), additive, ..Graph::new(title, series, rows, Body::Rows) })
     }
 }

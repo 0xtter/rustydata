@@ -1,0 +1,476 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="952" height="594" viewBox="0 0 952 594" font-family="'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14">
+<rect width="100%" height="100%" rx="8" fill="#1e2127"/>
+<circle cx="18" cy="14" r="5" fill="#e06c75"/><circle cx="34" cy="14" r="5" fill="#e5c07b"/><circle cx="50" cy="14" r="5" fill="#98c379"/>
+<text x="476" y="18" fill="#5c6370" text-anchor="middle" font-size="12">rustydata orders.csv</text>
+<rect x="14.0" y="40.0" width="924.6" height="18.6" fill="#5c6370"/>
+<text x="30.8" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">F</text>
+<text x="39.2" y="53.5" fill="#ffffff" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ile  </text>
+<text x="81.2" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">M</text>
+<text x="89.6" y="53.5" fill="#ffffff" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ove  </text>
+<text x="131.6" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">S</text>
+<text x="140.0" y="53.5" fill="#ffffff" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">earch  </text>
+<text x="198.8" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">C</text>
+<text x="207.2" y="53.5" fill="#ffffff" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">olumn  </text>
+<text x="266.0" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">R</text>
+<text x="274.4" y="53.5" fill="#ffffff" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ow  Se</text>
+<text x="324.8" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">l</text>
+<text x="333.2" y="53.5" fill="#ffffff" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ect  S</text>
+<text x="383.6" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">o</text>
+<text x="392.0" y="53.5" fill="#ffffff" textLength="33.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">rt  </text>
+<text x="425.6" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">D</text>
+<text x="434.0" y="53.5" fill="#ffffff" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ata  Shee</text>
+<text x="509.6" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">t</text>
+<text x="518.0" y="53.5" fill="#ffffff" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  E</text>
+<text x="543.2" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">x</text>
+<text x="551.6" y="53.5" fill="#ffffff" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">t  </text>
+<text x="576.8" y="53.5" fill="#e5c07b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">H</text>
+<text x="585.2" y="53.5" fill="#ffffff" textLength="352.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">elp                     F10 menu  ^H help </text>
+<rect x="602.0" y="58.0" width="67.8" height="18.6" fill="#61afef"/>
+<text x="22.4" y="71.5" fill="#61afef" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">id#</text>
+<text x="56.0" y="71.5" fill="#61afef" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">date              @</text>
+<text x="224.0" y="71.5" fill="#61afef" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">customer</text>
+<text x="299.6" y="71.5" fill="#61afef" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">region</text>
+<text x="358.4" y="71.5" fill="#61afef" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">product </text>
+<text x="434.0" y="71.5" fill="#61afef" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">status   </text>
+<text x="518.0" y="71.5" fill="#61afef" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold" text-decoration="underline">quantity#</text>
+<text x="602.0" y="71.5" fill="#181a1f" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">amount▼%</text>
+<text x="22.4" y="89.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">355</text>
+<text x="47.6" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="89.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-02-05 09:30:00</text>
+<text x="215.6" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="89.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ken     </text>
+<text x="291.2" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="89.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="89.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="89.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">cancelled</text>
+<text x="509.6" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="89.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="89.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  5232.0</text>
+<text x="669.2" y="89.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="107.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">124</text>
+<text x="47.6" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="107.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-05-10 15:09:00</text>
+<text x="215.6" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="107.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Dennis  </text>
+<text x="291.2" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="107.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">West  </text>
+<text x="350.0" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="107.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="107.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="107.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="107.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  5184.0</text>
+<text x="669.2" y="107.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<rect x="14.0" y="112.0" width="588.6" height="18.6" fill="#5c6370"/>
+<rect x="602.0" y="112.0" width="67.8" height="18.6" fill="#61afef"/>
+<rect x="669.2" y="112.0" width="269.4" height="18.6" fill="#5c6370"/>
+<text x="14.0" y="125.5" fill="#56b6c2" textLength="33.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▸118</text>
+<text x="47.6" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="125.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-04-25 11:09:00</text>
+<text x="215.6" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="125.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Linus   </text>
+<text x="291.2" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="125.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="125.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="125.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="125.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="125.5" fill="#181a1f" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">  5040.0</text>
+<text x="669.2" y="125.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="143.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">275</text>
+<text x="47.6" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="143.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-09 17:04:00</text>
+<text x="215.6" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="143.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Dennis  </text>
+<text x="291.2" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="143.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="143.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="143.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="143.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="143.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  5040.0</text>
+<text x="669.2" y="143.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="161.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">290</text>
+<text x="47.6" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="161.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-04-13 18:09:00</text>
+<text x="215.6" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="161.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Dennis  </text>
+<text x="291.2" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="161.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
+<text x="350.0" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="161.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="161.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="161.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="161.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4992.0</text>
+<text x="669.2" y="161.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="179.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 21</text>
+<text x="47.6" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="179.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-03-27 14:37:00</text>
+<text x="215.6" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="179.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Margaret</text>
+<text x="291.2" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="179.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="179.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="179.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="179.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="179.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4944.0</text>
+<text x="669.2" y="179.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="197.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">599</text>
+<text x="47.6" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="197.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-13 12:35:00</text>
+<text x="215.6" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="197.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Margaret</text>
+<text x="291.2" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="197.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="197.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="197.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="197.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="197.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4944.0</text>
+<text x="669.2" y="197.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="215.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  2</text>
+<text x="47.6" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="215.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-05-30 16:09:00</text>
+<text x="215.6" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="215.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Linus   </text>
+<text x="291.2" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="215.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
+<text x="350.0" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="215.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="215.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="215.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="215.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4896.0</text>
+<text x="669.2" y="215.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="233.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">205</text>
+<text x="47.6" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="233.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-23 10:36:00</text>
+<text x="215.6" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="233.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Grace   </text>
+<text x="291.2" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="233.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="233.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="233.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="233.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="233.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4896.0</text>
+<text x="669.2" y="233.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="251.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">222</text>
+<text x="47.6" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="251.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-03-30 10:19:00</text>
+<text x="215.6" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="251.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Margaret</text>
+<text x="291.2" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="251.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">West  </text>
+<text x="350.0" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="251.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="251.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="251.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="251.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4896.0</text>
+<text x="669.2" y="251.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="269.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">255</text>
+<text x="47.6" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="269.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-19 14:14:00</text>
+<text x="215.6" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="269.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Barbara </text>
+<text x="291.2" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="269.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">West  </text>
+<text x="350.0" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="269.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="269.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="269.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="269.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4896.0</text>
+<text x="669.2" y="269.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="287.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">842</text>
+<text x="47.6" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="287.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-02-17 11:51:00</text>
+<text x="215.6" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="287.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Dennis  </text>
+<text x="291.2" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="287.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="287.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="287.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="287.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="287.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4896.0</text>
+<text x="669.2" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="305.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 76</text>
+<text x="47.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="305.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-04-13 08:23:00</text>
+<text x="215.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="305.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Guido   </text>
+<text x="291.2" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="305.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">West  </text>
+<text x="350.0" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="305.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="305.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="305.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="305.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4848.0</text>
+<text x="669.2" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="323.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">112</text>
+<text x="47.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="323.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-04-27 11:33:00</text>
+<text x="215.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="323.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ada     </text>
+<text x="291.2" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="323.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="323.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="323.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="323.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="323.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4848.0</text>
+<text x="669.2" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="341.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">468</text>
+<text x="47.6" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="341.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-05-09 12:08:00</text>
+<text x="215.6" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="341.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ken     </text>
+<text x="291.2" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="341.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
+<text x="350.0" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="341.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="341.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">cancelled</text>
+<text x="509.6" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="341.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="341.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4800.0</text>
+<text x="669.2" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="359.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">861</text>
+<text x="47.6" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="359.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-05-15 13:49:00</text>
+<text x="215.6" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="359.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ada     </text>
+<text x="291.2" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="359.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">West  </text>
+<text x="350.0" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="359.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="359.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="509.6" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="359.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="359.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4800.0</text>
+<text x="669.2" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="377.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">140</text>
+<text x="47.6" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="377.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-13 08:52:00</text>
+<text x="215.6" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="377.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Linus   </text>
+<text x="291.2" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="377.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="377.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="377.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">cancelled</text>
+<text x="509.6" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="377.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="377.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4752.0</text>
+<text x="669.2" y="377.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="395.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">188</text>
+<text x="47.6" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="395.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-18 16:26:00</text>
+<text x="215.6" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="395.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Barbara </text>
+<text x="291.2" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="395.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="395.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="395.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="395.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="395.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4752.0</text>
+<text x="669.2" y="395.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="413.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">281</text>
+<text x="47.6" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="413.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-26 12:07:00</text>
+<text x="215.6" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="413.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Bjarne  </text>
+<text x="291.2" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="413.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
+<text x="350.0" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="413.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="413.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">cancelled</text>
+<text x="509.6" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="413.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="413.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4752.0</text>
+<text x="669.2" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="431.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">681</text>
+<text x="47.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="431.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-02-08 08:43:00</text>
+<text x="215.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="431.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Frances </text>
+<text x="291.2" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="431.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
+<text x="350.0" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="431.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="431.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="431.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="431.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4752.0</text>
+<text x="669.2" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="449.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">662</text>
+<text x="47.6" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="449.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-03-29 15:59:00</text>
+<text x="215.6" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="449.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Margaret</text>
+<text x="291.2" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="449.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="449.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="449.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="449.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="449.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4704.0</text>
+<text x="669.2" y="449.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="467.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 14</text>
+<text x="47.6" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="467.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-04-28 10:58:00</text>
+<text x="215.6" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="467.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ada     </text>
+<text x="291.2" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="467.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="467.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="467.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="467.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="467.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4656.0</text>
+<text x="669.2" y="467.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="485.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">470</text>
+<text x="47.6" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="485.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-24 16:58:00</text>
+<text x="215.6" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="485.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Grace   </text>
+<text x="291.2" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="485.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
+<text x="350.0" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="485.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="485.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">returned </text>
+<text x="509.6" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="485.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="485.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4656.0</text>
+<text x="669.2" y="485.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="503.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">615</text>
+<text x="47.6" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="503.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-02-06 08:53:00</text>
+<text x="215.6" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="503.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Guido   </text>
+<text x="291.2" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="503.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="503.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="503.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="503.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="503.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4656.0</text>
+<text x="669.2" y="503.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="521.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">658</text>
+<text x="47.6" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="521.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-05-18 10:58:00</text>
+<text x="215.6" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="521.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ken     </text>
+<text x="291.2" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="521.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">North </text>
+<text x="350.0" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="521.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="521.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="521.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="521.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4656.0</text>
+<text x="669.2" y="521.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="539.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">307</text>
+<text x="47.6" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="539.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-02-13 16:03:00</text>
+<text x="215.6" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="539.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ken     </text>
+<text x="291.2" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="539.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="539.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="539.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="539.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="539.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4608.0</text>
+<text x="669.2" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="557.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 85</text>
+<text x="47.6" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="56.0" y="557.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-06-17 19:39:00</text>
+<text x="215.6" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="224.0" y="557.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Grace   </text>
+<text x="291.2" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="299.6" y="557.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
+<text x="350.0" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="358.4" y="557.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">laptop  </text>
+<text x="425.6" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="434.0" y="557.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pending  </text>
+<text x="509.6" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="518.0" y="557.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
+<text x="593.6" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="602.0" y="557.5" fill="#56b6c2" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  4560.0</text>
+<text x="669.2" y="557.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<rect x="14.0" y="562.0" width="67.8" height="18.6" fill="#61afef"/>
+<rect x="845.6" y="562.0" width="93.0" height="18.6" fill="#5c6370"/>
+<text x="14.0" y="575.5" fill="#181a1f" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> orders </text>
+<text x="845.6" y="575.5" fill="#ffffff" textLength="92.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3/900 rows </text>
+</svg>

@@ -103,7 +103,7 @@ fn backspace_menu_does_not_inherit_row_colors() {
     // cursor on row 0 (screen row 2) has the gray band; the menu box covers it
     t.keys(&["Bksp", "Down"]);
     assert_eq!(t.app.menu, Some(vec![0, 1]));
-    let buf = t.app.term.backend().buffer().clone();
+    let buf = t.buffer();
     // the cursor row: where the gray band is, beside the menu
     let band = (1..buf.area.height).find(|&y| buf[(buf.area.width - 1, y)].bg == Color::DarkGray).expect("a cursor band");
     // the menu box on that row: between its two (blue) borders
@@ -338,6 +338,12 @@ fn graphs_follow_the_key_columns() {
     t.keys(&["."]);
     let s = t.screen();
     assert!(s.contains("sum amount by city") && s.contains("17") && s.contains("Paris"), "{s}");
+    // the same frame as every graph: a cursor (↓) and the panel with its bar's value and share
+    t.keys(&["Down"]);
+    let (_, groups, cur) = intervals(&t);
+    assert_eq!(cur, 1);
+    let s = t.screen();
+    assert!(s.contains("bar 2 of 3") && s.contains(&groups[1].0) && s.contains("q close"), "{s}");
     // several aggregators on the column: one series each (Paris: mean 8.5, max 10)
     t.keys(&["q", "+", "mean", "Enter", "+", "max", "Enter", "."]);
     let s = t.screen();
@@ -374,11 +380,11 @@ fn graphs_follow_the_key_columns() {
 }
 
 
-/// The interval chart of the current graph: its series and (label, values) per interval.
+/// The current graph: its series, (label, values) per group and the cursor.
 fn intervals(t: &T) -> (Vec<String>, Vec<(String, Vec<f64>)>, usize) {
     match &t.app.graph {
-        Some(crate::app::graph::Graph::Intervals(iv)) => (iv.series.clone(), iv.groups.clone(), iv.cur),
-        _ => panic!("no interval chart: {}", t.screen()),
+        Some(g) => (g.series.clone(), g.groups.clone(), g.cur),
+        None => panic!("no graph: {}", t.screen()),
     }
 }
 
@@ -448,7 +454,7 @@ fn interval_legend_scrolls() {
     t.keys(&["z.", "series shown", "Enter", "^u", "40", "Enter", "plot", "Enter"]);
     let s = t.screen();
     assert!(s.contains("type00") && !s.contains("type29") && s.contains("↓"), "{s}");
-    t.keys(&["Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down"]);
+    t.keys(&["PgDn", "PgDn", "PgDn", "PgDn"]);
     let s = t.screen();
     assert!(s.contains("type29") && s.contains("↑"), "{s}");
 }

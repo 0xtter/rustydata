@@ -5,12 +5,15 @@ mod derived;
 mod editing;
 mod files_sql;
 mod selection;
+mod shots;
 mod ui;
 
 use crate::app::{App, Ev, COMMANDS};
 use crate::engine::{self, Db};
 use crate::loader::Options;
-use ratatui::backend::TestBackend;
+use ratatui::backend::{Backend, ClearType, TestBackend, WindowSize};
+use ratatui::buffer::{Buffer, Cell};
+use ratatui::layout::{Position, Size};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use std::cell::RefCell;
@@ -19,9 +22,49 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 struct T {
-    app: App<TestBackend>,
+    app: App<Shared>,
     input: Rc<RefCell<VecDeque<Event>>>,
     dir: PathBuf,
+    /// The screen when the scripted input ran out: menus and prompts still open.
+    last_screen: Rc<RefCell<Option<Buffer>>>,
+}
+
+/// A headless terminal the event source can read too (for `last_screen`).
+#[derive(Clone)]
+struct Shared(Rc<RefCell<TestBackend>>);
+
+impl Backend for Shared {
+    type Error = <TestBackend as Backend>::Error;
+    fn draw<'a, I: Iterator<Item = (u16, u16, &'a Cell)>>(&mut self, content: I) -> Result<(), Self::Error> {
+        self.0.borrow_mut().draw(content)
+    }
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        self.0.borrow_mut().hide_cursor()
+    }
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        self.0.borrow_mut().show_cursor()
+    }
+    fn get_cursor_position(&mut self) -> Result<Position, Self::Error> {
+        self.0.borrow_mut().get_cursor_position()
+    }
+    fn set_cursor_position<P: Into<Position>>(&mut self, p: P) -> Result<(), Self::Error> {
+        self.0.borrow_mut().set_cursor_position(p)
+    }
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        self.0.borrow_mut().clear()
+    }
+    fn clear_region(&mut self, t: ClearType) -> Result<(), Self::Error> {
+        self.0.borrow_mut().clear_region(t)
+    }
+    fn size(&self) -> Result<Size, Self::Error> {
+        self.0.borrow().size()
+    }
+    fn window_size(&mut self) -> Result<WindowSize, Self::Error> {
+        self.0.borrow_mut().window_size()
+    }
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.0.borrow_mut().flush()
+    }
 }
 
 fn tmpdir(name: &str) -> PathBuf {
@@ -40,12 +83,30 @@ eve,Lyon,1,$0.75\n";
 
 impl T {
     fn new(name: &str) -> T {
+        T::sized(name, 100, 20)
+    }
+
+    fn sized(name: &str, width: u16, height: u16) -> T {
         let input: Rc<RefCell<VecDeque<Event>>> = Rc::default();
-        let i = input.clone();
-        let events = Box::new(move |_| i.borrow_mut().pop_front().map(Ev::Event).unwrap_or(Ev::End));
-        let term = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        let backend = Shared(Rc::new(RefCell::new(TestBackend::new(width, height))));
+        let last_screen: Rc<RefCell<Option<Buffer>>> = Rc::default();
+        let (i, b, last) = (input.clone(), backend.clone(), last_screen.clone());
+        let events = Box::new(move |_| match i.borrow_mut().pop_front() {
+            Some(e) => Ev::Event(e),
+            None => {
+                // the first time only: a prompt cancelled by the end of input draws again
+                last.borrow_mut().get_or_insert_with(|| b.0.borrow().buffer().clone());
+                Ev::End
+            }
+        });
+        let term = Terminal::new(backend).unwrap();
         let app = App::new(Db::open(None).unwrap(), term, events, Options::default());
-        T { app, input, dir: tmpdir(name) }
+        T { app, input, dir: tmpdir(name), last_screen }
+    }
+
+    /// The screen as drawn.
+    fn buffer(&self) -> Buffer {
+        self.app.term.backend().0.borrow().buffer().clone()
     }
 
     fn file(&self, name: &str, content: &str) -> String {
@@ -77,6 +138,8 @@ impl T {
                 "F10" => Some(KeyCode::F(10)),
                 "Tab" => Some(KeyCode::Tab),
                 "Home" => Some(KeyCode::Home),
+                "PgUp" => Some(KeyCode::PageUp),
+                "PgDn" => Some(KeyCode::PageDown),
                 "End" => Some(KeyCode::End),
                 "S-Tab" => Some(KeyCode::BackTab),
                 _ => None,
@@ -103,7 +166,7 @@ impl T {
                 }
             }
         }
-        drop(self.input.borrow_mut());
+        *self.last_screen.borrow_mut() = None;
         self.app.run();
         self.app.draw();
     }
@@ -139,7 +202,7 @@ impl T {
     }
 
     fn screen(&self) -> String {
-        let buf = self.app.term.backend().buffer();
+        let buf = self.buffer();
         (0..buf.area.height).map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n").collect()
     }
 

@@ -8,6 +8,18 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
     cat data.csv | target/release/rustydata
     target/release/rustydata --ascii data.csv     # plain ASCII drawing characters
 
+## Screenshots
+
+![A sheet: 900 orders from a CSV file, sorted by amount](docs/screenshots/sheet.svg)
+
+| | |
+|---|---|
+| ![The menu](docs/screenshots/menu.svg) The menu (`F10`) | ![The command palette](docs/screenshots/palette.svg) The command palette (`Space`) |
+| ![Frequency table](docs/screenshots/frequency.svg) Frequency of a column (`F`) | ![The columns sheet](docs/screenshots/columns.svg) The columns (`C`) |
+| ![Rows over time by status](docs/screenshots/over-time.svg) Rows over time, one color per value (`.`) | ![Lines per region](docs/screenshots/lines.svg) A sum per week, one line per region (`z.`) |
+| ![Bars per product](docs/screenshots/bars.svg) Aggregators per value of a key (`.`) | ![Distribution](docs/screenshots/distribution.svg) The distribution of a column (`.`) |
+| ![Graph settings](docs/screenshots/settings.svg) The graph settings (`z.`) | ![An SQL query](docs/screenshots/sql.svg) Any SQL on the sheets (`X`) |
+
 ## Building
 
 | Build | Command | Result |
@@ -41,14 +53,16 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Graphs**: `.` graphs the cursor column against the key columns (`!`): no key, its distribution (bins
   for numbers, most frequent values for text); a number or date key, points (x: the key; the other
   keys give one colored series per value); only text keys, bars of the column's aggregators (`+`, one series each; sum by
-  default) per value. `g.` does it for every visible numeric column. `q` or `Esc` closes the graph.
+  default) per value. `g.` does it for every visible numeric column. Every graph looks the same: its
+  title on top, its keys at the bottom, and a panel on the right with each series in its color and
+  the values under the cursor (the bar, bin or interval: its label, where it ends, the total, each
+  series' value and share). The arrows (`h`/`j`/`k`/`l`, `Home`/`End`) move the cursor, `PgUp`/`PgDn`
+  scroll the panel when the series do not fit, `q` or `Esc` closes the graph.
 - **Over time** (interval charts): `.` on a date column shows the rows per interval (per hour, day,
   week... chosen to fit the width). With a date key (`!`), `.` on a text column splits each interval by
   its values, one color each (the most frequent ones, the rest as `(other)`); on a numeric column it
-  shows its sum per interval (split by the other keys). A line under the bars marks each labeled
-  interval; `←`/`→` (`h`/`l`, `Home`/`End`, `PgUp`/`PgDn`) move a cursor between intervals, and the
-  panel on the right lists the cursor's interval: start and end, total, each series' value and share
-  (`↑`/`↓` scroll it when the series do not fit).
+  shows its sum per interval (split by the other keys). A grid, a tick under each labeled interval,
+  and a line with the highlighted date at the cursor show where each date is.
 - **Graph settings**: `z.` shows them in a list first: chart (auto, distribution, bars, points,
   intervals), bins, bars shown and their order (value or label), series shown, points per series,
   dots or lines; for interval charts, the interval (`auto`, or `1 hour`, `day`, `7 days`, `month`...
@@ -252,7 +266,8 @@ flowchart LR
   - `sheet.rs`: a sheet (table, columns, cursor, row cache, layout); `draw.rs`: the screen and prompt;
     `line.rs`: the prompt line editor and fuzzy search; `history.rs`: prompt history; `mouse.rs`:
     clicks and the wheel; `options.rs`: the settings lists (save, copy, open, graph, regex) and what
-    each makes of them; `graph.rs`: graphs (`graph/intervals.rs`: the charts over time)
+    each makes of them; `graph.rs`: graphs (`graph/view.rs`: the frame, panel and keys they share;
+    `graph/intervals.rs`: the charts over time)
   - `table_ops.rs`: background queries, new tables and views, undo
   - `edit.rs`: cells, rows, columns, selection, JSON expand, freeze; `derive.rs`: frequency, dive,
     pivot, melt, join, unfurl, functions
@@ -264,6 +279,7 @@ flowchart LR
 
     cargo test --release
     RD_BENCH=big.csv cargo test --release bench -- --ignored --nocapture
+    cargo test --release readme_screenshots -- --ignored     # the screenshots above (docs/screenshots/)
 
 ## License
 
