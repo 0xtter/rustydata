@@ -398,9 +398,10 @@ impl<B: Backend> App<B> {
         if let Some(p) = &self.prompt_popup {
             let border = Style::new().fg(Color::Blue);
             let [tl, tr, bl, br] = g.corners;
-            // at most 10 rows, below the menu bar
-            let n = p.items.len().min(10).min(status_y.saturating_sub(3) as usize);
-            let widest = p.items.iter().map(|i| clean(i, g).width()).max().unwrap_or(0).max(p.title.width() + 2);
+            // at most 20 rows, below the menu bar
+            let n = p.items.len().min(20).min(status_y.saturating_sub(3) as usize);
+            // room for the title and a "↑ N more" after it
+            let widest = p.items.iter().map(|i| clean(i, g).width()).max().unwrap_or(0).max(p.title.width() + 14);
             let inner = (widest + 2).clamp(30, w.saturating_sub(2) as usize);
             let top = status_y.saturating_sub(n.max(1) as u16 + 2);
             ops.push((0, top, format!("{tl}{}{tr}", g.hline.repeat(inner)), border));
@@ -421,6 +422,15 @@ impl<B: Backend> App<B> {
                 ops.push((0, top + 1, format!("{}{}", g.vline, fit(" no match", inner, g)), theme::dim()));
             }
             ops.push((0, top + n.max(1) as u16 + 1, format!("{bl}{}{br}", g.hline.repeat(inner)), border));
+            // the rows out of view, on the borders: the list goes up from the prompt
+            let (above, below) = (p.items.len().saturating_sub(first + n), first);
+            let (up, down) = if g.hline == "-" { ("^", "v") } else { ("↑", "↓") };
+            for (count, arrow, y) in [(above, up, top), (below, down, top + n as u16 + 1)] {
+                if count > 0 && n > 0 {
+                    let s = format!(" {arrow} {count} more ");
+                    ops.push(((inner + 1).saturating_sub(s.width() + 1) as u16, y, s, theme::label()));
+                }
+            }
         }
     }
 

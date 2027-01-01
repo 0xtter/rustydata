@@ -480,6 +480,22 @@ fn interval_legend_scrolls() {
 }
 
 #[test]
+fn lists_say_what_is_out_of_view() {
+    let mut t = T::sized("listmore", 100, 12);
+    let p = t.file("a.csv", "a\n1\n");
+    t.app.open(&p).unwrap();
+    // 11 settings and "plot" on 8 rows: the 4 at the top are out of view
+    t.keys(&["z."]);
+    let s = t.last_screen.borrow().clone().unwrap();
+    let text: String = (0..s.area.height).map(|y| (0..s.area.width).map(|x| s[(x, y)].symbol()).collect::<String>() + "\n").collect();
+    assert!(text.contains("↑ 4 more") && text.matches("more").count() == 1, "{text}");
+    t.keys(&["z.", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up"]);
+    let s = t.last_screen.borrow().clone().unwrap();
+    let text: String = (0..s.area.height).map(|y| (0..s.area.width).map(|x| s[(x, y)].symbol()).collect::<String>() + "\n").collect();
+    assert!(text.contains("↓ 4 more") && text.matches("more").count() == 1, "{text}");
+}
+
+#[test]
 fn interval_series_picked_and_half_lines() {
     let mut t = T::new("pick");
     let rows: String = (0..30).map(|i| format!("2024-01-01,type{i:02}\n")).collect();
