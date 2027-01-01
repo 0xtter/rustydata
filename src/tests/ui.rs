@@ -367,6 +367,11 @@ fn graphs_follow_the_key_columns() {
     t.goto("name");
     t.keys(&["."]);
     assert!(t.screen().contains("rows per 1 of amount, by name"), "{}", t.screen());
+    // zoom on numbers: 1, 2, 5 times a power of ten
+    t.keys(&["-", "-"]);
+    assert!(t.screen().contains("rows per 5 of amount"), "{}", t.screen());
+    t.keys(&["+", "+", "+"]);
+    assert!(t.screen().contains("rows per 0.5 of amount"), "{}", t.screen());
     // z.: the settings in a list (typing filters it), kept for the session: a distribution even
     // with keys, 2 bars, in label order (all names count 1: alice and bob)
     t.keys(&["q", "z.", "Up", "Enter", "distribution", "Enter", "bars shown", "Enter", "^u", "2", "Enter", "sorted", "Enter", "label", "Enter", "plot", "Enter"]);
@@ -415,6 +420,18 @@ fn interval_charts_over_a_date() {
     t.keys(&["Right", "Right"]);
     assert_eq!(intervals(&t).2, 2);
     assert!(t.screen().contains("until 2024-01-04") && t.screen().contains("rows: 1"), "{}", t.screen());
+    // + and -: a shorter or longer interval, the cursor on the same date
+    t.keys(&["Tab", "+"]);
+    let (series, groups, cur) = intervals(&t);
+    assert_eq!((groups[cur].0.as_str(), t.app.graph.as_ref().unwrap().sel), ("2024-01-03 00:00", Some(0)));
+    assert_eq!(series[0], "err");
+    assert!(t.screen().contains("rows per 12 hours of day") && t.screen().contains("+/- zoom"), "{}", t.screen());
+    t.keys(&["-", "-"]);
+    let (_, groups, cur) = intervals(&t);
+    assert_eq!((groups.len(), cur, t.app.status.as_str()), (1, 0, "interval: 7 days"));
+    t.keys(&["-", "-", "-", "-", "-"]);
+    assert_eq!(t.app.status, "interval: 2 years");
+    t.keys(&["Esc"]);
     // 2 series: the rest is "(other)"; cumulative adds up
     t.keys(&["q", "z.", "series shown", "Enter", "^u", "2", "Enter", "cumulative", "Enter", "true", "Enter", "plot", "Enter"]);
     let (series, groups, _) = intervals(&t);
@@ -457,4 +474,33 @@ fn interval_legend_scrolls() {
     t.keys(&["PgDn", "PgDn", "PgDn", "PgDn"]);
     let s = t.screen();
     assert!(s.contains("type29") && s.contains("↑"), "{s}");
+}
+
+#[test]
+fn interval_series_picked_and_half_lines() {
+    let mut t = T::new("pick");
+    let rows: String = (0..30).map(|i| format!("2024-01-01,type{i:02}\n")).collect();
+    let p = t.file("ev.csv", &format!("day,type\n{rows}"));
+    t.app.open(&p).unwrap();
+    t.goto("day");
+    t.keys(&["!"]);
+    t.goto("type");
+    t.keys(&["z.", "series shown", "Enter", "^u", "40", "Enter", "plot", "Enter"]);
+    // 30 series of one row on about 14 lines: two per line
+    let s = t.screen();
+    assert!(s.contains('▄') && s.contains("Tab series"), "{s}");
+    let sel = |t: &T| t.app.graph.as_ref().unwrap().sel;
+    t.keys(&["Tab", "Tab"]);
+    assert_eq!(sel(&t), Some(1));
+    // backwards from none: the last one, scrolled into the panel
+    t.keys(&["Esc", "S-Tab"]);
+    assert_eq!(sel(&t), Some(29));
+    assert!(t.screen().contains("type29"), "{}", t.screen());
+    let g = t.app.graph.as_ref().unwrap();
+    assert!((0..30).all(|i| (g.color(i) == ratatui::style::Color::DarkGray) == (i != 29)));
+    // Esc: all the series again, then closes
+    t.keys(&["Esc"]);
+    assert!(t.app.graph.as_ref().is_some_and(|g| g.sel.is_none()));
+    t.keys(&["Esc"]);
+    assert!(t.app.graph.is_none());
 }

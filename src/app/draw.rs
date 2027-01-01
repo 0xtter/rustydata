@@ -107,6 +107,7 @@ pub fn keyname(k: &KeyEvent) -> Option<String> {
         KeyCode::Esc => "Esc".into(),
         KeyCode::Backspace => "Bksp".into(),
         KeyCode::Tab => "Tab".into(),
+        KeyCode::BackTab => "S-Tab".into(),
         KeyCode::Up => "Up".into(),
         KeyCode::Down => "Down".into(),
         KeyCode::Left => "Left".into(),

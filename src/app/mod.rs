@@ -187,12 +187,14 @@ impl<B: Backend> App<B> {
     }
 
     pub fn key(&mut self, key: &str) {
-        if self.graph.is_some() {
-            if matches!(key, "q" | "Esc" | "^C") {
+        if let Some(g) = &mut self.graph {
+            if matches!(key, "+" | "-") {
+                if let Err(e) = self.zoom(key == "+") {
+                    self.error(e);
+                }
+            } else if !g.key(key) && matches!(key, "q" | "Esc" | "^C") {
                 self.graph = None;
                 self.status.clear();
-            } else if let Some(g) = &mut self.graph {
-                g.key(key);
             }
             return;
         }

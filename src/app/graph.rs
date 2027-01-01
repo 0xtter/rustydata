@@ -21,7 +21,21 @@ use ratatui::widgets::{Axis, Bar, BarChart, BarGroup, Chart, Dataset, GraphType}
 
 /// Most bins of a distribution when they fit the height (`auto`).
 const BINS: usize = 20;
-const COLORS: [Color; 8] = [Color::Cyan, Color::Yellow, Color::Magenta, Color::Green, Color::Red, Color::Blue, Color::LightCyan, Color::LightYellow];
+/// Series colors, each unlike the others (the light ANSI ones look like the normal ones in many
+/// themes): the six hues, white, then 256-color orange, pink, brown, violet. Series beyond: gray.
+const COLORS: [Color; 11] = [
+    Color::Cyan,
+    Color::Yellow,
+    Color::Magenta,
+    Color::Green,
+    Color::Red,
+    Color::Blue,
+    Color::White,
+    Color::Indexed(208),
+    Color::Indexed(205),
+    Color::Indexed(130),
+    Color::Indexed(99),
+];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ChartKind {

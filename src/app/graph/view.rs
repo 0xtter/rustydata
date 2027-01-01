@@ -1,7 +1,7 @@
 //! What every graph shares: a frame (title, the keys at the bottom), a body (the chart) and, on
 //! the right, a panel that lists the series in their colors with the values under the cursor.
 //! The cursor moves between bars, bins or intervals (arrows, h/j/k/l, Home/End); PgUp/PgDn scroll
-//! the panel when the series do not fit.
+//! the panel when the series do not fit; Tab/S-Tab pick one series, the others in gray.
 
 use super::*;
 use ratatui::buffer::Buffer;
@@ -27,6 +27,10 @@ pub struct Graph {
     pub cur: usize,
     /// The first series listed in the panel.
     pub scroll: usize,
+    /// The series picked with Tab: in its color, every other in gray.
+    pub sel: Option<usize>,
+    /// An interval chart's interval, which + and - change.
+    pub interval: Option<String>,
 }
 
 pub enum Body {
@@ -72,7 +76,7 @@ pub(super) const CURSOR: Style = Style::new().fg(Color::Black).bg(Color::Yellow)
 
 impl Graph {
     pub(super) fn new(title: String, series: Vec<String>, groups: Vec<(String, Vec<f64>)>, body: Body) -> Graph {
-        Graph { title, series, groups, body, what: "rows".into(), additive: true, ranges: false, cur: 0, scroll: 0 }
+        Graph { title, series, groups, body, what: "rows".into(), additive: true, ranges: false, cur: 0, scroll: 0, sel: None, interval: None }
     }
 
     /// What the cursor moves over, for the panel and the keys line.
@@ -84,21 +88,39 @@ impl Graph {
         }
     }
 
-    pub fn key(&mut self, key: &str) {
+    /// A key on the graph; false when it is not one of the graph's (q, Esc close it).
+    pub fn key(&mut self, key: &str) -> bool {
         let last = self.groups.len().saturating_sub(1);
+        let n = self.series.len();
         match key {
+            // Tab / S-Tab through the series, then back to all of them
+            "Tab" if n > 1 => self.sel = self.sel.map_or(Some(0), |s| Some(s + 1).filter(|&s| s < n)),
+            "S-Tab" if n > 1 => self.sel = self.sel.map_or(Some(n - 1), |s| s.checked_sub(1)),
+            "Esc" if self.sel.is_some() => self.sel = None,
             "Left" | "Up" | "h" | "k" => self.cur = self.cur.saturating_sub(1),
             "Right" | "Down" | "l" | "j" => self.cur = (self.cur + 1).min(last),
             "Home" | "0" => self.cur = 0,
             "End" | "$" => self.cur = last,
             "PgUp" => self.scroll = self.scroll.saturating_sub(5),
             "PgDn" => self.scroll = (self.scroll + 5).min(self.series.len().saturating_sub(1)),
-            _ => {}
+            _ => return false,
+        }
+        true
+    }
+
+    pub(crate) fn color(&self, i: usize) -> Color {
+        let own = if self.series[i] == OTHER { Color::DarkGray } else { COLORS.get(i).copied().unwrap_or(Color::DarkGray) };
+        match self.sel {
+            Some(s) if s != i => Color::DarkGray,
+            // a gray series picked: white to stand out
+            Some(_) if own == Color::DarkGray => Color::White,
+            _ => own,
         }
     }
 
-    pub(super) fn color(&self, i: usize) -> Color {
-        if self.series[i] == OTHER { Color::DarkGray } else { COLORS[i % COLORS.len()] }
+    /// The series in drawing order: the picked one last, over the others.
+    pub(super) fn order(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.series.len()).filter(|&i| Some(i) != self.sel).chain(self.sel)
     }
 
     pub fn render(&self, f: &mut ratatui::Frame, area: Rect, ascii: bool) {
@@ -123,8 +145,14 @@ impl Graph {
         if !arrows.is_empty() {
             keys += &format!(" {arrows}{}", self.unit());
         }
+        if self.interval.is_some() {
+            keys += "  +/- zoom";
+        }
         if pw > 0 && self.series.len() > self.panel_rows(panel) {
             keys += "  PgUp/PgDn legend";
+        }
+        if self.series.len() > 1 {
+            keys += if self.sel.is_some() { "  Tab series  Esc all" } else { "  Tab series" };
         }
         keys += "  q close ";
         let block = ratatui::widgets::Block::bordered().title(Line::from(head)).title_bottom(keys);
@@ -139,7 +167,7 @@ impl Graph {
             Body::Points { x, y, points, lines } => {
                 let marker = if ascii { Marker::Dot } else { Marker::Braille };
                 let kind = if *lines { GraphType::Line } else { GraphType::Scatter };
-                let sets: Vec<Dataset> = points.iter().enumerate().map(|(i, p)| Dataset::default().marker(marker).graph_type(kind).style(Style::new().fg(self.color(i))).data(p)).collect();
+                let sets: Vec<Dataset> = self.order().map(|i| Dataset::default().marker(marker).graph_type(kind).style(Style::new().fg(self.color(i))).data(&points[i])).collect();
                 let axis = |s: &Scale| Axis::default().title(Span::styled(s.name.clone(), DIM)).bounds([s.lo, s.hi]).labels(s.labels.clone());
                 f.render_widget(Chart::new(sets).x_axis(axis(x)).y_axis(axis(y)).legend_position(None), chart);
             }
@@ -233,7 +261,11 @@ impl Graph {
         if rows == 0 {
             return;
         }
-        let scroll = self.scroll.min(self.series.len().saturating_sub(rows));
+        let mut scroll = self.scroll.min(self.series.len().saturating_sub(rows));
+        if let Some(s) = self.sel {
+            // the picked series in view (above the "more" row)
+            scroll = scroll.min(s).max((s + 2).saturating_sub(rows)).min(self.series.len().saturating_sub(rows));
+        }
         if scroll > 0 {
             buf.set_stringn(x, first - 1, format!("{} {scroll} more", if ascii { "^" } else { "↑" }), w, DIM);
         }
@@ -247,7 +279,14 @@ impl Graph {
             let y = first + r as u16;
             let empty = values.is_some_and(|v| v[i] == 0.0 || v[i].is_nan());
             buf.set_stringn(x, y, if ascii { "#" } else { "■" }, 1, Style::new().fg(self.color(i)));
-            buf.set_stringn(x + 2, y, &self.series[i], w.saturating_sub(vw + 3), if empty { DIM } else { Style::new() });
+            let name = if Some(i) == self.sel {
+                Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else if empty || self.sel.is_some() {
+                DIM
+            } else {
+                Style::new()
+            };
+            buf.set_stringn(x + 2, y, &self.series[i], w.saturating_sub(vw + 3), name);
             let nx = x + w as u16 - nums[i].chars().count().min(vw) as u16;
             buf.set_stringn(nx, y, &nums[i], vw, Style::new());
         }

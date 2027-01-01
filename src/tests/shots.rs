@@ -33,6 +33,10 @@ fn hex(c: Color, default: &str) -> String {
         Color::LightCyan => "#7fd8e0",
         Color::White => "#ffffff",
         Color::Rgb(r, g, b) => return format!("#{r:02x}{g:02x}{b:02x}"),
+        Color::Indexed(208) => "#ff8700",
+        Color::Indexed(205) => "#ff5faf",
+        Color::Indexed(130) => "#af5f00",
+        Color::Indexed(99) => "#875fff",
         Color::Indexed(_) => default,
     }
     .to_string()
@@ -175,6 +179,8 @@ fn session() -> T {
 fn readme_screenshots() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/screenshots");
     std::fs::create_dir_all(&dir).unwrap();
+    // the sample data, to try the app on (ignored by git)
+    std::fs::write(dir.join("../../orders.csv"), orders()).unwrap();
     let save = |name: &str, title: &str, buf: &Buffer| std::fs::write(dir.join(format!("{name}.svg")), svg(buf, title)).unwrap();
     // each scene: a fresh session, keys, and whether the screen is the one left open (a menu, a
     // prompt) when the keys ran out
@@ -186,7 +192,8 @@ fn readme_screenshots() {
         ("frequency", "frequency of a column (F)", &["status"], &["F"], false),
         ("over-time", "rows over time, one color per status (! on date, . on status)", &["date", "!", "status"], &[".", "l", "l", "l", "l", "l", "l", "l", "l"], false),
         ("lines", "amount per week, one line per region (z.)", &["region", "!", "date", "!", "amount"], &["z.", "chart", "Enter", "intervals", "Enter", "intervals drawn", "Enter", "lines", "Enter", "interval", "Enter", "^u", "7 days", "Enter", "plot", "Enter", "End", "h", "h", "h"], false),
-        ("settings", "graph settings (z.)", &["date", "!", "status"], &["z."], true),
+        ("picked", "one series picked (Tab), zoomed to weeks (+)", &["date", "!", "product"], &[".", "+", "Tab", "Tab", "End", "h", "h", "h", "h"], false),
+        ("settings","graph settings (z.)", &["date", "!", "status"], &["z."], true),
         ("bars", "sum and mean of amount per product (! on product, + mean, .)", &["product", "!", "amount"], &["+", "sum", "Enter", "+", "mean", "Enter", ".", "j", "j"], false),
         ("distribution", "distribution of a column (.)", &["amount"], &[".", "j", "j", "j"], false),
         ("columns", "the columns and their statistics (C)", &[], &["C"], false),

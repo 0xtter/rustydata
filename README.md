@@ -19,6 +19,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 | ![Rows over time by status](docs/screenshots/over-time.svg) Rows over time, one color per value (`.`) | ![Lines per region](docs/screenshots/lines.svg) A sum per week, one line per region (`z.`) |
 | ![Bars per product](docs/screenshots/bars.svg) Aggregators per value of a key (`.`) | ![Distribution](docs/screenshots/distribution.svg) The distribution of a column (`.`) |
 | ![Graph settings](docs/screenshots/settings.svg) The graph settings (`z.`) | ![An SQL query](docs/screenshots/sql.svg) Any SQL on the sheets (`X`) |
+| ![One series picked](docs/screenshots/picked.svg) One series picked (`Tab`), zoomed in (`+`) | |
 
 ## Building
 
@@ -57,12 +58,18 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   title on top, its keys at the bottom, and a panel on the right with each series in its color and
   the values under the cursor (the bar, bin or interval: its label, where it ends, the total, each
   series' value and share). The arrows (`h`/`j`/`k`/`l`, `Home`/`End`) move the cursor, `PgUp`/`PgDn`
-  scroll the panel when the series do not fit, `q` or `Esc` closes the graph.
+  scroll the panel when the series do not fit, `Tab`/`Shift-Tab` pick one series (in its color, the
+  others in gray; `Esc` shows them all again), `q` or `Esc` closes the graph. Eleven series get
+  their own color, the ones beyond are gray (pick one to see it). Stacked bars are drawn in half
+  lines, so a line can hold two series.
 - **Over time** (interval charts): `.` on a date column shows the rows per interval (per hour, day,
   week... chosen to fit the width). With a date key (`!`), `.` on a text column splits each interval by
   its values, one color each (the most frequent ones, the rest as `(other)`); on a numeric column it
   shows its sum per interval (split by the other keys). A grid, a tick under each labeled interval,
-  and a line with the highlighted date at the cursor show where each date is.
+  and a line with the highlighted date at the cursor show where each date is. `+` and `-` zoom: the
+  next shorter or longer round interval (1 hour, 6 hours, 1 day, 7 days, 1 month..., or 1, 2, 5 times
+  a power of ten for a number), the cursor staying on its date; more intervals than fit the width
+  scroll with the cursor.
 - **Graph settings**: `z.` shows them in a list first: chart (auto, distribution, bars, points,
   intervals), bins, bars shown and their order (value or label), series shown, points per series,
   dots or lines; for interval charts, the interval (`auto`, or `1 hour`, `day`, `7 days`, `month`...

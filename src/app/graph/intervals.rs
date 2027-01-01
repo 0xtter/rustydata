@@ -6,6 +6,26 @@ use super::*;
 use ratatui::buffer::Buffer;
 use super::view::{ticks, CURSOR, DIM};
 
+/// The round date intervals, in seconds.
+const UNITS: [(f64, &str); 15] = [
+    (1.0, "1 second"),
+    (60.0, "1 minute"),
+    (300.0, "5 minutes"),
+    (900.0, "15 minutes"),
+    (1800.0, "30 minutes"),
+    (3600.0, "1 hour"),
+    (7200.0, "2 hours"),
+    (21600.0, "6 hours"),
+    (43200.0, "12 hours"),
+    (86400.0, "1 day"),
+    (604800.0, "7 days"),
+    (1209600.0, "14 days"),
+    (2629800.0, "1 month"),
+    (7889400.0, "3 months"),
+    (31557600.0, "1 year"),
+];
+const YEAR: f64 = 31557600.0;
+
 /// Most intervals in a chart: a longer interval is asked for beyond.
 const MAX: usize = 1000;
 
@@ -114,7 +134,52 @@ impl<B: Backend> App<B> {
         let by = if split.is_empty() { String::new() } else { format!(", by {}", split.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" ")) };
         let cumulative = if o.cumulative { "cumulative " } else { "" };
         let title = format!("{cumulative}{what} per {interval} of {}{by}", x.name);
-        Ok(Graph { what, additive, ranges: true, ..Graph::new(title, series, groups, Body::Columns(draw)) })
+        Ok(Graph { what, additive, ranges: true, interval: Some(interval), ..Graph::new(title, series, groups, Body::Columns(draw)) })
+    }
+
+    /// `+` / `-` on an interval chart: the next shorter / longer round interval, drawn again with
+    /// the cursor on the same date and the same series picked.
+    pub(crate) fn zoom(&mut self, finer: bool) -> Res<()> {
+        let Some(g) = &self.graph else { return Ok(()) };
+        let Some(iv) = g.interval.clone() else { return Err("+ and - zoom interval charts".into()) };
+        let (at, sel) = (g.groups[g.cur].0.clone(), g.sel.map(|s| g.series[s].clone()));
+        let next = if let Ok(w) = iv.trim().parse::<f64>() {
+            // 1, 2, 5 times a power of ten
+            let nice = |k: i32| [1.0, 2.0, 5.0][k.rem_euclid(3) as usize] * 10f64.powi(k.div_euclid(3));
+            let mut k = w.log10().floor() as i32 * 3;
+            while nice(k + 1) <= w * 1.0001 {
+                k += 1;
+            }
+            let v = if !finer { nice(k + 1) } else if nice(k) < w * 0.9999 { nice(k) } else { nice(k - 1) };
+            ((v * 1e9).round() / 1e9).to_string()
+        } else {
+            let one = if iv.starts_with(|c: char| c.is_ascii_alphabetic()) { format!("1 {iv}") } else { iv.clone() };
+            let sql = format!("SELECT CAST(epoch(CAST({} AS INTERVAL)) AS DOUBLE)", lit(&one));
+            let secs: f64 = self.db.conn.query_row(&sql, [], |r| r.get(0)).map_err(err)?;
+            // a month counts 30 days: some room in the comparisons
+            let found = if finer { UNITS.iter().rev().find(|u| u.0 < secs * 0.95) } else { UNITS.iter().find(|u| u.0 > secs * 1.05) };
+            match found {
+                Some(u) => u.1.to_string(),
+                None if finer => return Err(format!("{iv} is the shortest interval")),
+                None => format!("{} years", ((secs / YEAR).round() * 2.0).max(2.0)),
+            }
+        };
+        let old = self.graph_opts.interval.replace(next.clone());
+        let r = self.plot(false);
+        self.graph_opts.interval = old;
+        r?;
+        // the interval that holds the old one's start (dates with a time compare as such)
+        let pos = |s: &str| if s.len() == 10 { format!("{s} 00:00") } else { s.to_string() };
+        let before = |l: &str| match (l.parse::<f64>(), at.parse::<f64>()) {
+            (Ok(a), Ok(b)) => a <= b,
+            _ => pos(l) <= pos(&at),
+        };
+        if let Some(g) = &mut self.graph {
+            g.cur = g.groups.iter().rposition(|x| before(&x.0)).unwrap_or(0);
+            g.sel = sel.and_then(|s| g.series.iter().position(|x| *x == s));
+        }
+        self.msg(format!("interval: {next}"));
+        Ok(())
     }
 
     /// The shortest round interval of `x` that gives at most as many bars as fit the width.
@@ -130,26 +195,9 @@ impl<B: Backend> App<B> {
             return Ok("1 day".into());
         }
         if is_date(x) {
-            const UNITS: [(f64, &str); 15] = [
-                (1.0, "1 second"),
-                (60.0, "1 minute"),
-                (300.0, "5 minutes"),
-                (900.0, "15 minutes"),
-                (1800.0, "30 minutes"),
-                (3600.0, "1 hour"),
-                (7200.0, "2 hours"),
-                (21600.0, "6 hours"),
-                (43200.0, "12 hours"),
-                (86400.0, "1 day"),
-                (604800.0, "7 days"),
-                (1209600.0, "14 days"),
-                (2629800.0, "1 month"),
-                (7889400.0, "3 months"),
-                (31557600.0, "1 year"),
-            ];
             return Ok(match UNITS.iter().find(|u| u.0 >= raw) {
                 Some(u) => u.1.to_string(),
-                None => format!("{} years", (raw / 31557600.0).ceil()),
+                None => format!("{} years", (raw / YEAR).ceil()),
             });
         }
         let mag = 10f64.powf(raw.max(f64::MIN_POSITIVE).log10().floor());
@@ -186,10 +234,11 @@ impl Graph {
         let shown = n.min(w as usize);
         // the cursor in the middle when the bars do not all fit
         let off = self.cur.saturating_sub(shown / 2).min(n - shown);
-        // the bars spread over the width (at most 12 columns apart), all as wide, with a gap from 3
-        let sp = (w as f64 / shown as f64).min(12.0);
-        let left = |g: usize| x0 + ((g - off) as f64 * sp).round() as u16;
-        let width = if sp >= 3.0 { sp.floor() as u16 - 1 } else { sp.floor().max(1.0) as u16 };
+        // the bars spread over the width, a whole number of columns apart (at most 12) so every gap
+        // is the same, all as wide, with a gap from 3
+        let sp = (w as usize / shown).clamp(1, 12) as u16;
+        let left = |g: usize| x0 + (g - off) as u16 * sp;
+        let width = if sp >= 3 { sp - 1 } else { sp };
         let bar = |_: usize| width;
         let row = |v: f64| ((v / top * h as f64).round() as u16).min(h);
         // the grid: a dotted line and a label at each step
@@ -206,23 +255,32 @@ impl Graph {
             buf[(x, axis)].set_symbol(if ascii { "-" } else { "─" });
         }
         let sym = if ascii { "#" } else { "█" };
+        let half = |v: f64| ((v / top * h as f64 * 2.0).round() as usize).min(2 * h as usize);
         for g in off..off + shown {
             let (x, bar) = (left(g), bar(g));
-            let (mut cum, mut prev) = (0.0, 0u16);
-            for (i, v) in self.values(g).iter().enumerate() {
-                if v.is_nan() {
-                    continue;
+            // a color per half line from the bottom, rounded on the running total so the
+            // segments add up to the bar
+            let (mut cum, mut fill, vals) = (0.0, vec![], self.values(g));
+            // the picked series at the bottom, so its heights read from 0
+            for i in self.sel.into_iter().chain((0..vals.len()).filter(|&i| Some(i) != self.sel)) {
+                let v = vals[i];
+                if !v.is_nan() {
+                    cum += v;
+                    fill.resize(half(cum).max(fill.len()), self.color(i));
                 }
-                cum += v;
-                // rounded on the running total, so the segments add up to the bar
-                let r = row(cum);
-                for y in prev..r {
-                    for dx in 0..bar {
-                        buf[(x + dx, axis - 1 - y)].set_symbol(sym).set_fg(self.color(i));
-                    }
-                }
-                prev = prev.max(r);
             }
+            // a line holds two halves: ▄ in the lower one's color over the upper one's
+            for (y, pair) in fill.chunks(2).enumerate() {
+                for dx in 0..bar {
+                    let c = &mut buf[(x + dx, axis - 1 - y as u16)];
+                    match pair {
+                        [lo, hi] if lo == hi || ascii => c.set_symbol(sym).set_fg(*lo),
+                        [lo, hi] => c.set_symbol("▄").set_fg(*lo).set_bg(*hi),
+                        _ => c.set_symbol(if ascii { sym } else { "▄" }).set_fg(pair[0]),
+                    };
+                }
+            }
+            let prev = fill.len().div_ceil(2) as u16;
             if g == self.cur {
                 // a line from the top of the bar to the top of the chart
                 for y in prev..h {
@@ -232,7 +290,7 @@ impl Graph {
         }
         // labels at regular bars, each with a tick, then the cursor's (highlighted), none overlapping
         let lw = self.groups.iter().map(|g| g.0.chars().count()).max().unwrap_or(1) as u16;
-        let every = (((lw + 2) as f64 / sp).ceil() as usize).max(1);
+        let every = (lw + 2).div_ceil(sp).max(1) as usize;
         let at = |g: usize| left(g).min(area.right().saturating_sub(lw)).max(area.x);
         let cx = at(self.cur.clamp(off, off + shown - 1));
         let mut free = area.x;
@@ -275,8 +333,8 @@ impl Graph {
         let cursor = [(self.cur as f64, lo), (self.cur as f64, hi)];
         let marker = if ascii { Marker::Dot } else { Marker::Braille };
         let mut sets: Vec<Dataset> = vec![Dataset::default().marker(marker).graph_type(GraphType::Line).style(Style::new().fg(Color::DarkGray)).data(&cursor)];
-        for (i, p) in pts.iter().enumerate() {
-            sets.push(Dataset::default().marker(marker).graph_type(GraphType::Line).style(Style::new().fg(self.color(i))).data(p));
+        for i in self.order() {
+            sets.push(Dataset::default().marker(marker).graph_type(GraphType::Line).style(Style::new().fg(self.color(i))).data(&pts[i]));
         }
         // as many x labels as fit, evenly spread over the intervals
         let lw = self.groups.iter().map(|g| g.0.chars().count()).max().unwrap_or(1) as u16 + 2;
