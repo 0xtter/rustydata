@@ -76,6 +76,8 @@ impl T {
                 "Bksp" => Some(KeyCode::Backspace),
                 "F10" => Some(KeyCode::F(10)),
                 "Tab" => Some(KeyCode::Tab),
+                "Home" => Some(KeyCode::Home),
+                "End" => Some(KeyCode::End),
                 "S-Tab" => Some(KeyCode::BackTab),
                 _ => None,
             };

@@ -356,11 +356,11 @@ fn graphs_follow_the_key_columns() {
     // g.: every numeric column (price only, amount is the key)
     t.keys(&["q", "g."]);
     assert!(t.screen().contains("price by amount"), "{}", t.screen());
-    // a text column against a number key: stacked bars, one color per name
+    // a text column against a number key: the rows per interval of the key, one color per name
     t.keys(&["q"]);
     t.goto("name");
     t.keys(&["."]);
-    assert!(t.screen().contains("rows by amount and name"), "{}", t.screen());
+    assert!(t.screen().contains("rows per 1 of amount, by name"), "{}", t.screen());
     // z.: the settings in a list (typing filters it), kept for the session: a distribution even
     // with keys, 2 bars, in label order (all names count 1: alice and bob)
     t.keys(&["q", "z.", "Up", "Enter", "distribution", "Enter", "bars shown", "Enter", "^u", "2", "Enter", "sorted", "Enter", "label", "Enter", "plot", "Enter"]);
@@ -374,28 +374,81 @@ fn graphs_follow_the_key_columns() {
 }
 
 
+/// The interval chart of the current graph: its series and (label, values) per interval.
+fn intervals(t: &T) -> (Vec<String>, Vec<(String, Vec<f64>)>, usize) {
+    match &t.app.graph {
+        Some(crate::app::graph::Graph::Intervals(iv)) => (iv.series.clone(), iv.groups.clone(), iv.cur),
+        _ => panic!("no interval chart: {}", t.screen()),
+    }
+}
+
 #[test]
-fn stacked_bars_over_a_date_key() {
-    let mut t = T::new("stacked");
-    let p = t.file("ev.csv", "day,type\n2024-01-01,err\n2024-01-01,ok\n2024-01-01,ok\n2024-01-03,err\n2024-01-04,warn\n");
+fn interval_charts_over_a_date() {
+    let mut t = T::new("intervals");
+    let p = t.file("ev.csv", "day,type,ms\n2024-01-01,err,10\n2024-01-01,ok,20\n2024-01-01,ok,30\n2024-01-03,err,40\n2024-01-04,warn,50\n");
+    t.app.open(&p).unwrap();
+    // the date column alone: rows over time, one series
+    t.goto("day");
+    t.keys(&["."]);
+    let (series, groups, _) = intervals(&t);
+    assert_eq!(series, ["rows"]);
+    assert_eq!(groups.iter().map(|g| g.1[0]).sum::<f64>(), 5.0);
+    assert!(t.screen().contains("rows per 6 hours of day"), "{}", t.screen());
+    // a date key and a text column: one color per type; the panel lists the cursor's interval
+    t.keys(&["q", "!"]);
+    t.goto("type");
+    t.keys(&["z.", "interval", "Enter", "^u", "day", "Enter", "plot", "Enter"]);
+    let (series, groups, cur) = intervals(&t);
+    assert_eq!(series, ["err", "ok", "warn"]);
+    let days: Vec<(&str, &[f64])> = groups.iter().map(|g| (g.0.as_str(), g.1.as_slice())).collect();
+    assert_eq!(days, [("2024-01-01", &[1.0, 2.0, 0.0][..]), ("2024-01-02", &[0.0, 0.0, 0.0]), ("2024-01-03", &[1.0, 0.0, 0.0]), ("2024-01-04", &[0.0, 0.0, 1.0])]);
+    assert_eq!(cur, 0);
+    let s = t.screen();
+    assert!(s.contains("rows per day of day, by type") && s.contains("rows: 3") && s.contains(" 67%") && s.contains("▲"), "{s}");
+    // → moves the cursor: the panel follows
+    t.keys(&["Right", "Right"]);
+    assert_eq!(intervals(&t).2, 2);
+    assert!(t.screen().contains("until 2024-01-04") && t.screen().contains("rows: 1"), "{}", t.screen());
+    // 2 series: the rest is "(other)"; cumulative adds up
+    t.keys(&["q", "z.", "series shown", "Enter", "^u", "2", "Enter", "cumulative", "Enter", "true", "Enter", "plot", "Enter"]);
+    let (series, groups, _) = intervals(&t);
+    assert_eq!(series, ["err", "ok", "(other)"]);
+    assert_eq!(groups.last().unwrap().1, [2.0, 2.0, 1.0]);
+    // lines, one color per type
+    t.keys(&["q", "z.", "cumulative", "Enter", "false", "Enter", "intervals drawn", "Enter", "lines", "Enter", "plot", "Enter"]);
+    let s = t.screen();
+    assert!(s.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)) && s.contains("■ err"), "{s}");
+    // 100% bars: the panel keeps the true values
+    t.keys(&["q", "z.", "intervals drawn", "Enter", "100%", "Enter", "plot", "Enter"]);
+    assert!(t.screen().contains("100"), "{}", t.screen());
+    // a numeric column: its sum per interval (by the other keys: none), its mean as lines
+    t.keys(&["q", "z.", "intervals drawn", "Enter", "auto", "Enter", "plot", "Enter", "q"]);
+    t.goto("ms");
+    t.keys(&["z.", "chart", "Enter", "intervals", "Enter", "plot", "Enter"]);
+    let (series, groups, _) = intervals(&t);
+    assert_eq!((series[0].as_str(), groups[0].1[0]), ("sum ms", 60.0));
+    t.keys(&["q", "z.", "interval value", "Enter", "mean", "Enter", "plot", "Enter"]);
+    let (_, groups, _) = intervals(&t);
+    assert_eq!(groups[0].1[0], 20.0);
+    assert!(groups[1].1[0].is_nan(), "no row: no mean");
+    // too many intervals
+    t.keys(&["q", "z.", "interval", "Enter", "^u", "1 second", "Enter", "plot", "Enter"]);
+    assert!(t.app.status.contains("more than 1000 intervals"), "{}", t.app.status);
+}
+
+#[test]
+fn interval_legend_scrolls() {
+    let mut t = T::new("legend");
+    let rows: String = (0..30).map(|i| format!("2024-01-01,type{i:02}\n")).collect();
+    let p = t.file("ev.csv", &format!("day,type\n{rows}"));
     t.app.open(&p).unwrap();
     t.goto("day");
     t.keys(&["!"]);
     t.goto("type");
-    // a date key and a text column: bars over time, one color per type
-    t.keys(&["."]);
+    t.keys(&["z.", "series shown", "Enter", "^u", "40", "Enter", "plot", "Enter"]);
     let s = t.screen();
-    assert!(s.contains("rows by day and type") && s.contains("■ ok") && s.contains("■ err") && s.contains("2024-01-01"), "{s}");
-    let Some(crate::app::graph::Graph::Stacked { series, groups, .. }) = &t.app.graph else { panic!("{s}") };
-    assert_eq!(series, &["err", "ok", "warn"]);
-    assert_eq!(groups.iter().map(|g| g.1.iter().sum::<f64>()).sum::<f64>(), 5.0);
-    // one bar per day, the empty day too, each split by type
-    t.keys(&["q", "z.", "interval", "Enter", "^u", "day", "Enter", "series", "Enter", "^u", "2", "Enter", "plot", "Enter"]);
-    let Some(crate::app::graph::Graph::Stacked { series, groups: g2, .. }) = &t.app.graph else { panic!("{}", t.screen()) };
-    assert_eq!(series, &["err", "ok", "(other)"]);
-    let days: Vec<(&str, &[f64])> = g2.iter().map(|g| (g.0.as_str(), g.1.as_slice())).collect();
-    assert_eq!(days, [("2024-01-01", &[1.0, 2.0, 0.0][..]), ("2024-01-02", &[0.0, 0.0, 0.0]), ("2024-01-03", &[1.0, 0.0, 0.0]), ("2024-01-04", &[0.0, 0.0, 1.0])]);
-    // too many intervals
-    t.keys(&["q", "z.", "interval", "Enter", "^u", "1 second", "Enter", "plot", "Enter"]);
-    assert!(t.app.status.contains("more than 1000 intervals"), "{}", t.app.status);
+    assert!(s.contains("type00") && !s.contains("type29") && s.contains("↓"), "{s}");
+    t.keys(&["Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down", "Down"]);
+    let s = t.screen();
+    assert!(s.contains("type29") && s.contains("↑"), "{s}");
 }

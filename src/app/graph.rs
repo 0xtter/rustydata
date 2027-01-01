@@ -2,10 +2,13 @@
 //! No key: the column's distribution. A number or date key: points, one series per value of the
 //! other keys. Only other keys: bars of each column's aggregator per value. The data is fetched
 //! once, by DuckDB (bins, groups, a sample of the points), then drawn with ratatui's widgets.
-//! A text column against a number or date key: stacked bars, one color per value, per interval.
+//! A date column, or a text column against a number or date key: the rows per interval
+//! (`intervals.rs`), one color per value, as bars or lines.
 //! `z.` changes the settings (chart type, bins, bars, series, points, lines, interval) for the session.
 
 use super::*;
+
+mod intervals; // the rows per interval of a date or number, drawn as bars or lines
 use ratatui::layout::Direction;
 use ratatui::symbols::Marker;
 use ratatui::text::Line;
@@ -23,8 +26,8 @@ pub enum ChartKind {
     /// Bars by the value of every key column, numbers and dates too.
     Bars,
     Points,
-    /// Vertical bars over the key (in intervals), stacked by the values of the cursor column.
-    Stacked,
+    /// The rows (or a column's sum, mean...) per interval of a number or date column (`intervals.rs`).
+    Intervals,
 }
 
 /// The graph settings (`z.`), used by `.` and `g.` for the rest of the session.
@@ -43,14 +46,20 @@ pub struct GraphOpts {
     pub points: usize,
     /// Points joined by lines (in x order) instead of dots.
     pub lines: bool,
-    /// Width of a stacked bar: a DuckDB interval (`1 hour`, `day`) for a date key, a number
-    /// otherwise; None: as many bars as fit the width.
+    /// Length of an interval: a DuckDB interval (`1 hour`, `day`) for a date, a number otherwise;
+    /// None: a round one that gives as many bars as fit the width.
     pub interval: Option<String>,
+    /// What an interval shows: `count` (rows), an aggregator of the cursor column, or `auto`.
+    pub value: String,
+    /// `stacked bars`, `100% bars`, `lines` or `auto` (bars for counts and sums, lines otherwise).
+    pub draw: String,
+    /// Each interval adds up the ones before it.
+    pub cumulative: bool,
 }
 
 impl Default for GraphOpts {
     fn default() -> Self {
-        GraphOpts { chart: ChartKind::Auto, bins: None, bars: 30, by_label: false, series: 8, points: 4000, lines: false, interval: None }
+        GraphOpts { chart: ChartKind::Auto, bins: None, bars: 30, by_label: false, series: 8, points: 4000, lines: false, interval: None, value: "auto".into(), draw: "auto".into(), cumulative: false }
     }
 }
 
@@ -61,7 +70,7 @@ impl GraphOpts {
             ChartKind::Distribution => "distribution",
             ChartKind::Bars => "bars",
             ChartKind::Points => "points",
-            ChartKind::Stacked => "stacked",
+            ChartKind::Intervals => "intervals",
         };
         let f = |n: &str, v: String| (n.to_string(), v);
         vec![
@@ -72,7 +81,10 @@ impl GraphOpts {
             f("series shown", self.series.to_string()),
             f("points per series", self.points.to_string()),
             f("points drawn as", if self.lines { "lines" } else { "dots" }.into()),
-            f("stacked interval", self.interval.clone().unwrap_or("auto".into())),
+            f("interval", self.interval.clone().unwrap_or("auto".into())),
+            f("interval value", self.value.clone()),
+            f("intervals drawn as", self.draw.clone()),
+            f("cumulative", self.cumulative.to_string()),
         ]
     }
 
@@ -85,7 +97,7 @@ impl GraphOpts {
                 "distribution" => ChartKind::Distribution,
                 "bars" => ChartKind::Bars,
                 "points" => ChartKind::Points,
-                "stacked" => ChartKind::Stacked,
+                "intervals" => ChartKind::Intervals,
                 _ => ChartKind::Auto,
             },
             bins: if get("bins") == "auto" || get("bins").is_empty() { None } else { Some(count("bins")?) },
@@ -94,7 +106,10 @@ impl GraphOpts {
             series: count("series shown")?,
             points: count("points per series")?,
             lines: get("points drawn as") == "lines",
-            interval: Some(get("stacked interval")).filter(|v| !v.is_empty() && *v != "auto").map(String::from),
+            interval: Some(get("interval")).filter(|v| !v.is_empty() && *v != "auto").map(String::from),
+            value: Some(get("interval value")).filter(|v| !v.is_empty()).unwrap_or("auto").into(),
+            draw: Some(get("intervals drawn as")).filter(|v| !v.is_empty()).unwrap_or("auto").into(),
+            cumulative: get("cumulative") == "true",
         })
     }
 }
@@ -103,8 +118,7 @@ pub enum Graph {
     Points { title: String, x: Scale, y: Scale, series: Vec<(String, Vec<(f64, f64)>)>, lines: bool },
     /// One group per label, one bar per series in each.
     Bars { title: String, series: Vec<String>, groups: Vec<(String, Vec<f64>)> },
-    /// One vertical bar per interval, one segment per series (in `series` order) in each.
-    Stacked { title: String, series: Vec<String>, groups: Vec<(String, Vec<f64>)> },
+    Intervals(intervals::Intervals),
 }
 
 /// An axis: its name, bounds and three labels (low, middle, high).
@@ -182,8 +196,10 @@ impl<B: Backend> App<B> {
         let t = s.table.q();
         let x = keys.iter().find(|c| c.kind().numeric() || is_date(c)).cloned();
         let chart = match self.graph_opts.chart {
+            // a date: rows over time
+            ChartKind::Auto if !all && is_date(&cur) => ChartKind::Intervals,
             ChartKind::Auto if keys.is_empty() || (!all && cur.key) => ChartKind::Distribution,
-            ChartKind::Auto if x.is_some() && !all && !cur.kind().numeric() => ChartKind::Stacked,
+            ChartKind::Auto if x.is_some() && !all && !cur.kind().numeric() => ChartKind::Intervals,
             ChartKind::Auto if x.is_some() => ChartKind::Points,
             chart => chart,
         };
@@ -197,12 +213,19 @@ impl<B: Backend> App<B> {
                 let cats: Vec<Column> = keys.iter().filter(|c| c.name != x.name).cloned().collect();
                 self.points(&x, &ys, &cat_expr(&cats), &t)?
             }
-            ChartKind::Stacked => {
-                let x = x.ok_or("stacked bars need a number or date key column (! on it)")?;
-                if cur.name == x.name {
-                    return Err("stacked bars: put the cursor on the column whose values color the bars".into());
-                }
-                self.stacked(&x, &cur, &t)?
+            ChartKind::Intervals => {
+                // x: the cursor column when it is a date (or a number key), else the first such key
+                let x = if is_date(&cur) || (cur.key && cur.kind().numeric()) { cur.clone() } else { x.ok_or("intervals need a date column, or a number or date key column (! on it)")? };
+                let others: Vec<Column> = keys.iter().filter(|c| c.name != x.name).cloned().collect();
+                // the cursor column is the x, the value (a number) or the colors (other values)
+                let (split, value) = if cur.name == x.name {
+                    (others, None)
+                } else if cur.kind().numeric() {
+                    (others, Some(cur.clone()))
+                } else {
+                    (vec![cur.clone()], None)
+                };
+                self.intervals(&x, &split, value.as_ref(), &t)?
             }
             // every key is a category (with Auto there is no number key)
             ChartKind::Bars | ChartKind::Auto => {
@@ -212,9 +235,10 @@ impl<B: Backend> App<B> {
                 self.bars(&ys, &keys, &cat_expr(&keys), &t)?
             }
         };
+        let hint = if matches!(graph, Graph::Intervals(_)) { "←/→ moves between intervals, ↑/↓ scrolls the legend, q or Esc closes the graph" } else { "q or Esc closes the graph" };
         self.graph = Some(graph);
         if self.status.is_empty() {
-            self.msg("q or Esc closes the graph");
+            self.msg(hint);
         }
         Ok(())
     }
@@ -334,91 +358,6 @@ impl<B: Backend> App<B> {
         let series: Vec<String> = aggs.into_iter().map(|a| a.0).collect();
         Ok(Graph::Bars { title: format!("{} by {}", series.join(", "), names.join(", ")), series, groups: rows })
     }
-
-    /// Rows per interval of `x`, split by the values of `c` (the most frequent ones, the rest as
-    /// "(other)"). Every interval between the first and the last is shown, empty ones too.
-    fn stacked(&mut self, x: &Column, c: &Column, t: &str) -> Res<Graph> {
-        const MAX: usize = 1000;
-        let o = self.graph_opts.clone();
-        let (v, e) = (number(x), x.expr());
-        let s = format!("coalesce(CAST({} AS VARCHAR), 'null')", c.expr());
-        let day = |ts: &str| format!("CASE WHEN bool_and({ts} = date_trunc('day', {ts})) OVER () THEN strftime({ts}, '%Y-%m-%d') ELSE strftime({ts}, '%Y-%m-%d %H:%M') END");
-        let num = |a: &str| format!("CASE WHEN {a} = round({a}) THEN CAST(CAST({a} AS BIGINT) AS VARCHAR) ELSE CAST(round({a}, 2) AS VARCHAR) END");
-        let interval = match o.interval {
-            Some(iv) => iv,
-            None => {
-                // the shortest round interval that gives at most as many bars as fit the width
-                let fit = ((self.term.size().map_or(80, |s| s.width) as usize).saturating_sub(12) / 3).clamp(5, 60) as f64;
-                let sql = format!("SELECT CAST(coalesce(max({v}) - min({v}), 0) AS DOUBLE) FROM {t}");
-                let span: f64 = self.bg("plotting", move |c| c.query_row(&sql, [], |r| r.get(0)))?;
-                let raw = span / fit;
-                if is_date(x) {
-                    let units = [(1.0, "1 second"), (60.0, "1 minute"), (300.0, "5 minutes"), (900.0, "15 minutes"), (3600.0, "1 hour"), (21600.0, "6 hours"), (86400.0, "1 day"), (604800.0, "7 days"), (2629800.0, "1 month"), (7889400.0, "3 months"), (31557600.0, "1 year")];
-                    match units.iter().find(|u| u.0 >= raw) {
-                        Some(u) => u.1.to_string(),
-                        None => format!("{} years", (raw / 31557600.0).ceil()),
-                    }
-                } else {
-                    let mag = 10f64.powf(raw.max(f64::MIN_POSITIVE).log10().floor());
-                    let nice = [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * mag).find(|w| *w >= raw).unwrap_or(10.0 * mag);
-                    // whole numbers for an integer key
-                    let nice = if x.kind() == Kind::Int { nice.ceil().max(1.0) } else if span == 0.0 { 1.0 } else { nice };
-                    nice.to_string()
-                }
-            }
-        };
-        // d: each row's interval k and value s; b: every interval k and its label
-        let (d, b) = if is_date(x) {
-            // "day" is "1 day"
-            let iv = if interval.starts_with(|ch: char| ch.is_ascii_alphabetic()) { format!("1 {interval}") } else { interval };
-            let iv = format!("CAST({} AS INTERVAL)", lit(&iv));
-            (
-                format!("d AS (SELECT time_bucket({iv}, CAST({e} AS TIMESTAMP)) AS k, {s} AS s FROM {t} WHERE {e} IS NOT NULL)"),
-                format!("b AS (SELECT k, {} AS label FROM (SELECT unnest(range(lo, least(hi, lo + {MAX} * {iv}) + {iv}, {iv})) AS k FROM (SELECT min(k) AS lo, max(k) AS hi FROM d)))", day("k")),
-            )
-        } else {
-            let w: f64 = interval.trim().parse().ok().filter(|w: &f64| *w > 0.0).ok_or_else(|| format!("stacked interval: a number above 0 for {}, not {interval:?}", x.name))?;
-            (
-                format!("d AS (SELECT CAST(floor({v} / {w}) AS BIGINT) AS k, {s} AS s FROM {t} WHERE {e} IS NOT NULL)"),
-                format!("b AS (SELECT k, {} AS label FROM (SELECT unnest(range(lo, least(hi, lo + {MAX}) + 1)) AS k FROM (SELECT min(k) AS lo, max(k) AS hi FROM d)))", num(&format!("k * {w}"))),
-            )
-        };
-        let sql = format!(
-            "WITH {d}, {b}, top AS (SELECT s FROM d GROUP BY s ORDER BY count(*) DESC, s LIMIT {series}), \
-             n AS (SELECT k, CASE WHEN s IN (SELECT s FROM top) THEN s ELSE '(other)' END AS s, count(*) AS n FROM d GROUP BY ALL) \
-             SELECT label, n.s, CAST(coalesce(n.n, 0) AS DOUBLE), (SELECT count(*) FROM b) > {MAX} FROM b LEFT JOIN n USING (k) ORDER BY b.k, n.s",
-            series = o.series
-        );
-        let rows: Vec<(String, Option<String>, f64, bool)> = self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())?;
-        if rows.is_empty() {
-            return Err(format!("{} has no values", x.name));
-        }
-        if rows[0].3 {
-            return Err(format!("more than {MAX} intervals: set a longer stacked interval (z.)"));
-        }
-        // series by total, the largest first, "(other)" last
-        let mut series: Vec<(String, f64)> = vec![];
-        for (_, s, n, _) in &rows {
-            if let Some(s) = s {
-                match series.iter_mut().find(|e| &e.0 == s) {
-                    Some(e) => e.1 += n,
-                    None => series.push((s.clone(), *n)),
-                }
-            }
-        }
-        series.sort_by(|a, b| (a.0 == "(other)").cmp(&(b.0 == "(other)")).then(b.1.total_cmp(&a.1)).then(a.0.cmp(&b.0)));
-        let series: Vec<String> = series.into_iter().map(|e| e.0).collect();
-        let mut groups: Vec<(String, Vec<f64>)> = vec![];
-        for (label, s, n, _) in rows {
-            if groups.last().is_none_or(|g| g.0 != label) {
-                groups.push((label, vec![0.0; series.len()]));
-            }
-            if let Some(i) = s.and_then(|s| series.iter().position(|e| *e == s)) {
-                groups.last_mut().unwrap().1[i] = n;
-            }
-        }
-        Ok(Graph::Stacked { title: format!("rows by {} and {}", x.name, c.name), series, groups })
-    }
 }
 
 impl Graph {
@@ -441,6 +380,7 @@ impl Graph {
                 let chart = Chart::new(sets).block(block(title)).x_axis(axis(x)).y_axis(axis(y)).legend_position(Some(LegendPosition::TopRight)).hidden_legend_constraints((half, half));
                 f.render_widget(chart, area);
             }
+            Graph::Intervals(iv) => iv.render(f, area, ascii),
             Graph::Bars { title, series, groups } => {
                 // bars take integers: each series scaled to its own largest value (they can be in
                 // different units), the true value written on the bar
@@ -477,65 +417,6 @@ impl Graph {
                     chart = chart.bar_set(ratatui::symbols::bar::Set { full: "#", seven_eighths: "#", three_quarters: "#", five_eighths: "#", half: "#", three_eighths: "#", one_quarter: "#", one_eighth: "#", empty: " " });
                 }
                 f.render_widget(chart, area);
-            }
-            Graph::Stacked { title, series, groups } => {
-                let color = |i: usize| if series[i] == "(other)" { Color::DarkGray } else { COLORS[i % COLORS.len()] };
-                let mut head = vec![ratatui::text::Span::raw(format!(" {title} "))];
-                for (i, s) in series.iter().enumerate() {
-                    head.push(ratatui::text::Span::styled(format!(" {} {s} ", if ascii { "#" } else { "■" }), Style::new().fg(color(i))));
-                }
-                let b = ratatui::widgets::Block::bordered().title(Line::from(head));
-                let inner = b.inner(area);
-                f.render_widget(b, area);
-                let max = groups.iter().map(|g| g.1.iter().sum::<f64>()).fold(0.0, f64::max).max(1.0);
-                let ylabels = [fmt_num(max), fmt_num(max / 2.0), "0".to_string()];
-                let yw = ylabels.iter().map(|l| l.chars().count()).max().unwrap_or(1) as u16 + 1;
-                // one row under the bars for the x labels
-                let (h, w) = (inner.height.saturating_sub(1), inner.width.saturating_sub(yw));
-                if h == 0 || w == 0 || groups.is_empty() {
-                    return;
-                }
-                let (x0, bottom) = (inner.x + yw, inner.y + h);
-                let step = (w as usize / groups.len()).clamp(1, 8) as u16;
-                // a gap between bars when they are wide enough
-                let bar = if step >= 3 { step - 1 } else { step };
-                let shown = groups.len().min((w / step) as usize);
-                let buf = f.buffer_mut();
-                let sym = if ascii { "#" } else { "█" };
-                for (gi, (_, vals)) in groups.iter().take(shown).enumerate() {
-                    let x = x0 + gi as u16 * step;
-                    let (mut cum, mut prev) = (0.0, 0u16);
-                    for (si, v) in vals.iter().enumerate() {
-                        cum += v;
-                        // rounded on the running total, so the segments add up to the bar
-                        let top = ((cum / max * h as f64).round() as u16).min(h);
-                        for row in prev..top {
-                            for dx in 0..bar {
-                                buf[(x + dx, bottom - 1 - row)].set_symbol(sym).set_fg(color(si));
-                            }
-                        }
-                        prev = prev.max(top);
-                    }
-                }
-                for (i, l) in ylabels.iter().enumerate() {
-                    let y = [inner.y, inner.y + h / 2, bottom - 1][i];
-                    buf.set_stringn(inner.x, y, l, yw as usize - 1, Style::new());
-                }
-                // the first, middle and last labels, each where its bar is, if they do not overlap
-                let mut free = x0;
-                for gi in [0, shown / 2, shown - 1] {
-                    let label = &groups[gi].0;
-                    // moved left to fit before the border
-                    let x = (x0 + gi as u16 * step).min(inner.right().saturating_sub(label.chars().count() as u16)).max(inner.x);
-                    if x >= free && x < inner.right() {
-                        buf.set_stringn(x, bottom, label, (inner.right() - x) as usize, Style::new());
-                        free = x + label.chars().count() as u16 + 1;
-                    }
-                }
-                if shown < groups.len() {
-                    let note = format!(" first {shown} of {} intervals ", groups.len());
-                    buf.set_stringn(inner.x, area.bottom() - 1, note, inner.width as usize, Style::new());
-                }
             }
         }
     }

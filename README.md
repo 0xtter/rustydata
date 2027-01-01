@@ -39,14 +39,23 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   becomes a new column on the cursor column, an aggregate or table function a query. Most terminals send
   `Shift+Space` as a plain space; in kitty, add `map shift+space send_text all \x1b[32;2u` to `kitty.conf`.
 - **Graphs**: `.` graphs the cursor column against the key columns (`!`): no key, its distribution (bins
-  for numbers and dates, most frequent values for text); a number or date key, points (x: the key; the other
-  keys give one colored series per value), or for a text column, stacked bars: the rows of each interval
-  of the key, one color per value of the column (the most frequent ones, the rest as `(other)`); only text keys, bars of the column's aggregators (`+`, one series each; sum by
+  for numbers, most frequent values for text); a number or date key, points (x: the key; the other
+  keys give one colored series per value); only text keys, bars of the column's aggregators (`+`, one series each; sum by
   default) per value. `g.` does it for every visible numeric column. `q` or `Esc` closes the graph.
-  `z.` shows the graph settings in a list first: chart (auto, distribution, bars, points, stacked), bins, bars
-  shown and their order (value or label), series shown, points per series, dots or lines, and the
-  interval of stacked bars (`auto`: a round one that fits the width; `1 hour`, `day`, `7 days`,
-  `month`... for a date key, a number for a number key). They stay for `.` and `g.` until rustydata quits.
+- **Over time** (interval charts): `.` on a date column shows the rows per interval (per hour, day,
+  week... chosen to fit the width). With a date key (`!`), `.` on a text column splits each interval by
+  its values, one color each (the most frequent ones, the rest as `(other)`); on a numeric column it
+  shows its sum per interval (split by the other keys). A line under the bars marks each labeled
+  interval; `←`/`→` (`h`/`l`, `Home`/`End`, `PgUp`/`PgDn`) move a cursor between intervals, and the
+  panel on the right lists the cursor's interval: start and end, total, each series' value and share
+  (`↑`/`↓` scroll it when the series do not fit).
+- **Graph settings**: `z.` shows them in a list first: chart (auto, distribution, bars, points,
+  intervals), bins, bars shown and their order (value or label), series shown, points per series,
+  dots or lines; for interval charts, the interval (`auto`, or `1 hour`, `day`, `7 days`, `month`...
+  for a date, a number for a number), the value (count, sum, mean, min, max, median of the cursor
+  column), drawn as stacked bars, 100% bars (each series' share) or lines (one color per series; the
+  default for mean, min...), and cumulative (each interval adds up the ones before). They stay for
+  `.` and `g.` until rustydata quits.
 - **Regex**: `;` adds a column with the part of the cursor column matching a regex, `z;` one column per capture
   group (`(?P<name>...)` names it), `:` the column split on a regex (a list: `zM` unfurls it into rows); `g*` replaces a regex in the selected rows (`\1` for a group), `gz*` in
   every visible column. `z/` sets how every regex matches (search, select, column names too): case
@@ -243,7 +252,7 @@ flowchart LR
   - `sheet.rs`: a sheet (table, columns, cursor, row cache, layout); `draw.rs`: the screen and prompt;
     `line.rs`: the prompt line editor and fuzzy search; `history.rs`: prompt history; `mouse.rs`:
     clicks and the wheel; `options.rs`: the settings lists (save, copy, open, graph, regex) and what
-    each makes of them; `graph.rs`: graphs
+    each makes of them; `graph.rs`: graphs (`graph/intervals.rs`: the charts over time)
   - `table_ops.rs`: background queries, new tables and views, undo
   - `edit.rs`: cells, rows, columns, selection, JSON expand, freeze; `derive.rs`: frequency, dive,
     pivot, melt, join, unfurl, functions

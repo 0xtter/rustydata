@@ -20,10 +20,12 @@ fn get<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
 fn choices(name: &str) -> &'static [&'static str] {
     match name {
         "format" => &["tsv", "csv", "json", "md"],
-        "header" | "all as text" | "dot matches line breaks" | "^ $ match each line" | "literal text" => &["true", "false"],
+        "header" | "all as text" | "dot matches line breaks" | "^ $ match each line" | "literal text" | "cumulative" => &["true", "false"],
         "header row" => &["auto", "true", "false"],
         "join type" => &["inner", "outer", "full", "append"],
-        "chart" => &["auto", "distribution", "bars", "points", "stacked"],
+        "chart" => &["auto", "distribution", "bars", "points", "intervals"],
+        "interval value" => &["auto", "count", "sum", "mean", "min", "max", "median"],
+        "intervals drawn as" => &["auto", "stacked bars", "100% bars", "lines"],
         "points drawn as" => &["dots", "lines"],
         "bars sorted by" => &["value", "label"],
         "case" => &["auto", "ignore", "match"],

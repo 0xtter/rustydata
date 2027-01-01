@@ -191,6 +191,8 @@ impl<B: Backend> App<B> {
             if matches!(key, "q" | "Esc" | "^C") {
                 self.graph = None;
                 self.status.clear();
+            } else if let Some(graph::Graph::Intervals(iv)) = &mut self.graph {
+                iv.key(key);
             }
             return;
         }
