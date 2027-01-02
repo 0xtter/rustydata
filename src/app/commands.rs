@@ -122,6 +122,7 @@ pub const COMMANDS: &[Command] = &[
     any("zT", "set-timezone", "time zone of the times shown (times with a zone, and z@ columns); loads DuckDB's icu extension"),
     table("b", "set-category", "put this row in a category: pick one, or type a new one (each has its color; a category column)"),
     table("gb", "set-category-selected", "put the selected rows in a category: pick one, or type a new one"),
+    any("zR", "restore-session", "reopen the sheets of an earlier session: every session is kept as .sql scripts after each change (newest first)"),
     any("zL", "load-plugin", "load a plugin: functions, commands and file formats from a YAML file (decode, ioc, logs come with rustydata)"),
     any("g.", "plot-all", "graph every visible numeric column against the key columns"),
     any("z.", "plot-opts", "graph settings in a list (chart type, bins, bars, series, lines; interval, value, stacked, 100% or lines, cumulative), kept for . and g., then the graph"),

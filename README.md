@@ -134,6 +134,11 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **See the SQL**: `Q` lists the DuckDB statements behind the current sheet; saving with `^S` to a
   `.sql` file writes them as a script that replays in any DuckDB. Opening that `.sql` file in rustydata
   brings the sheet back as it was shown.
+- **Sessions kept**: after every change, the sheets of the session are written as `.sql` scripts in
+  `~/.local/state/rustydata/sessions/<time>_<pid>/` (the last 30 sessions are kept). Quit by
+  mistake or crashed: `rustydata --restore` reopens the last session's sheets in their order, `zR`
+  (File menu) picks an earlier one. A file opened by a relative path is recorded by its full path,
+  so the scripts replay from any folder (piped input cannot be replayed).
 - **Run SQL**: `X` runs any SQL. A query (`SELECT`, `FROM`, `WITH`, `SUMMARIZE`...) opens as a sheet;
   other statements (`SET`, `ATTACH`, `LOAD`...) just run and are kept for `.sql` scripts.
 - **Multiline**: `v` toggles rows that grow to show whole cell contents.
@@ -200,10 +205,13 @@ them, and file formats. Three come with rustydata, loaded only when asked for:
 
 - **decode**: base64 (`b64_text`), PowerShell `-EncodedCommand` (`powershell_enc`, UTF-16), hex,
   URL decoding, `key=value` pairs to JSON (`kv_json`, then `(` expands it), Shannon `entropy`.
-- **ioc**: extract IPv4s, domains, URLs (also defanged `hxxp`, `[.]`), MD5/SHA-1/SHA-256 hashes,
-  emails (each a list column, `zM` makes rows); select the rows matching an IOC list (a text file,
-  one per line, `#` comments; equal to, or containing, one of them), private or public IPs, a CIDR
-  range (`in_cidr`).
+- **ioc**, on DuckDB's [netquack](https://duckdb.org/community_extensions/extensions/netquack)
+  extension (installed with the plugin): extract IPv4 and IPv6 addresses, domains (known top-level
+  domains only), URLs (also defanged `hxxp`, `[.]`), MD5/SHA-1/SHA-256 hashes, emails (each a list
+  column, `zM` makes rows); the type of an IP (public, private, cgnat...) and the registrable domain
+  of a URL; select the rows matching an IOC list (a text file, one per line, `#` comments; equal to,
+  or containing, one of them), private or public IPs, an IPv4 or IPv6 range. netquack's own
+  functions (`ip_type`, `extract_domain`, `get_tranco_rank`...) are then in the function palette.
 - **logs**: file formats, opened by the file's name (`auth.log.2.gz`, `access.log`, `pfirewall.log`...)
   or `-f NAME`, or Ext > Plugins > logs > open as: `syslog`, `authlog` (sshd, sudo, PAM: event, user,
   source IP), `journal` (`journalctl -o json`), `auditd`, `access-log` (Apache/nginx), `evtx-json`
@@ -222,6 +230,7 @@ Writing one (`~/.config/rustydata/plugins/mine.yaml`, then `zL` or `plugins: [mi
 ```yaml
 name: mine
 description: what it is for
+extensions: [netquack]           # DuckDB extensions it needs (core, else community), loaded first
 macros:                          # CREATE OR REPLACE MACRO name(args) AS sql (or AS TABLE table)
   - name: shout
     args: [s]

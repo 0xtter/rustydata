@@ -5,6 +5,7 @@
 //! ```yaml
 //! name: decode
 //! description: base64, hex and URL decoding
+//! extensions: [netquack]       # DuckDB extensions it needs (core, else community): loaded first
 //! macros:                       # CREATE OR REPLACE MACRO name(args) AS sql (or AS TABLE table)
 //!   - name: b64_text
 //!     args: [s]
@@ -45,6 +46,8 @@ pub const BUNDLED: &[(&str, &str)] = &[
 pub struct Plugin {
     pub name: String,
     pub description: String,
+    /// DuckDB extensions installed and loaded before the macros (core ones, else community).
+    pub extensions: Vec<String>,
     pub macros: Vec<Macro>,
     pub commands: Vec<Cmd>,
     pub formats: Vec<Format>,
@@ -175,7 +178,10 @@ pub fn parse(src: &str) -> Result<Plugin, String> {
     if name.is_empty() {
         return Err("a plugin needs a name".into());
     }
-    let mut p = Plugin { name: name.clone(), description: s(&doc, "description"), ..Default::default() };
+    let mut p = Plugin { name: name.clone(), description: s(&doc, "description"), extensions: list(&doc["extensions"]), ..Default::default() };
+    if let Some(e) = p.extensions.iter().find(|e| !ident(e)) {
+        return Err(format!("{name}: extension name {e:?}: letters, digits and _ only"));
+    }
     let items = |k: &str| match get(&doc, k) {
         Yaml::Array(a) => Ok(a),
         Yaml::BadValue | Yaml::Null => Ok(vec![]),

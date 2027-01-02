@@ -111,6 +111,10 @@ pub struct App<B: Backend> {
     pub plugin_dir: Option<std::path::PathBuf>,
     /// Categories of rows (b), in the order they were first seen: their colors.
     pub(crate) categories: Vec<String>,
+    /// Where sessions are kept (a folder of .sql scripts each, rewritten after every change).
+    pub backup_dir: Option<std::path::PathBuf>,
+    /// This session's folder name, and what was last written there.
+    session: Option<(String, String)>,
     /// Open menu: [category, index in each open level...].
     pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
@@ -163,6 +167,8 @@ impl<B: Backend> App<B> {
             plugins: vec![],
             plugin_dir: None,
             categories: vec![],
+            backup_dir: None,
+            session: None,
             user_keys: vec![],
             menu: None,
             glyphs: &UNICODE,
@@ -197,6 +203,7 @@ impl<B: Backend> App<B> {
                 Ev::End => break,
                 _ => {}
             }
+            self.backup();
         }
     }
 

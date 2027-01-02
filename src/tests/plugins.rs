@@ -45,7 +45,7 @@ fn decode_plugin() {
 #[test]
 fn ioc_plugin() {
     let mut t = T::new("ioc");
-    let p = t.file("e.csv", "msg,ip\n\"beacon to evil.example.com (1.2.3.4) via hxxp://bad[.]org/x sha 0123456789abcdef0123456789abcdef\",10.1.2.3\nsaw cmd.exe and 256.1.1.1,8.8.8.8\nmail bob@corp.example,192.168.0.9\n");
+    let p = t.file("e.csv", "msg,ip\n\"beacon to evil.example.com (1.2.3.4) via hxxp://bad[.]org/x sha 0123456789abcdef0123456789abcdef\",10.1.2.3\nsaw cmd.exe and 256.1.1.1,8.8.8.8\nmail bob@corp.fr,192.168.0.9\n");
     t.app.open(&p).unwrap();
     t.app.load_plugin("ioc").unwrap();
     t.goto("msg");
@@ -55,16 +55,16 @@ fn ioc_plugin() {
         t.goto("msg");
     }
     assert_eq!(t.strs("msg_ips"), ["[1.2.3.4]", "[]", "[]"]);
-    assert_eq!(t.strs("msg_domains"), ["[evil.example.com, bad.org]", "[]", "[corp.example]"]);
-    assert_eq!(t.strs("msg_urls")[0], "['hxxp://bad[.]org/x']");
+    assert_eq!(t.strs("msg_domains"), ["[evil.example.com, bad.org]", "[]", "[corp.fr]"]);
+    assert_eq!(t.strs("msg_urls")[0], "['http://bad.org/x']", "refanged");
     assert_eq!(t.strs("msg_hashes")[0], "[0123456789abcdef0123456789abcdef]");
-    assert_eq!(t.strs("msg_emails")[2], "[bob@corp.example]");
+    assert_eq!(t.strs("msg_emails")[2], "[bob@corp.fr]");
     // private addresses, a range, a list of indicators
     t.goto("ip");
     plugin_cmd(&mut t, "select-private-ips", &[]);
     assert_eq!(t.sheet().nsel, 2, "{}", t.app.status);
     t.keys(&["gu"]);
-    plugin_cmd(&mut t, "select-in-cidr", &["10.0.0.0/8"]);
+    plugin_cmd(&mut t, "select-in-range", &["10.0.0.0/8"]);
     assert_eq!(t.sheet().nsel, 1);
     t.keys(&["gu"]);
     let list = t.file("iocs.txt", "# feed\n8.8.8.8\r\nEVIL.example.com\n\n");

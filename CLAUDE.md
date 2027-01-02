@@ -32,10 +32,16 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   Series colors: `COLORS` in graph.rs, gray beyond.
 - Plugins (`src/plugin.rs`: the YAML format, `BUNDLED` = `plugins/*.yaml` compiled in;
   `src/app/plugins.rs`: loading, commands, formats, plus categories `b` and time zone `zT`). Field-
-  specific features (decoding, IOCs, log parsers) go in a plugin as DuckDB macros, not in Rust.
+  specific features (decoding, IOCs, log parsers) go in a plugin as DuckDB macros, not in Rust,
+  and on an existing extension's functions when one has them (`extensions: [netquack]`: IPs,
+  domains, URLs) rather than hand-written regexes.
   Macros are created with `run_statement` (both connections, kept in `setup` for `.sql` replays).
   Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
   contain `: `; every bundled format has a sample in `src/tests/plugins.rs`.
+- Sessions: `App::backup` (files.rs) writes every data sheet's script (`setup` + `sql_lines`) to
+  `backup_dir/<time>_<pid>/` after each event of `run`, when they changed; `restore_session`
+  (zR, --restore) replays them with `open_script`. Anything a sheet depends on must be in its
+  `history` or in `setup`, or the backup does not replay.
 - Times with a zone (TIMESTAMPTZ) display in DuckDB's `TimeZone` when the icu extension is loaded
   (it autoloads, and then uses the machine's zone): tests compare `epoch(...)`, not the text.
 

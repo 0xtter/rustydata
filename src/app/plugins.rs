@@ -54,6 +54,9 @@ impl<B: Backend> App<B> {
             }
         };
         let p = plugin::parse(&text)?;
+        for x in &p.extensions {
+            self.load_ext(x, None).map_err(|e| format!("plugin {} needs the DuckDB extension {x}: {e}", p.name))?;
+        }
         for m in &p.macros {
             self.run_statement(&m.sql()).map_err(|e| format!("plugin {}: {}: {e}", p.name, m.name))?;
             if !m.help.is_empty() {

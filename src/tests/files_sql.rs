@@ -376,3 +376,36 @@ fn quack_server_opens_like_a_database() {
     drop(t);
     drop(server);
 }
+
+#[test]
+fn sessions_are_kept_and_reopened() {
+    let mut t = T::with_csv("sessions");
+    let dir = t.dir.join("sessions");
+    t.app.backup_dir = Some(dir.clone());
+    // a sort, a computed column, a frequency sheet on top: written after each command
+    t.goto("amount");
+    t.keys(&["]", "=", "amount * 2", "Enter"]);
+    t.goto("city");
+    t.keys(&["F"]);
+    let folders: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(folders.len(), 1);
+    let mut files: Vec<String> = std::fs::read_dir(&folders[0]).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    files.sort();
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(files[0].starts_with("01-people") && files[1].starts_with("02-"), "{files:?}");
+    let names: Vec<String> = t.app.sheets.iter().map(|s| s.name.clone()).collect();
+    // quit by mistake: another run reopens the sheets, in their order
+    let mut u = T::new("sessions2");
+    u.app.backup_dir = Some(dir.clone());
+    u.app.restore_session(true).unwrap();
+    let got: Vec<String> = u.app.sheets.iter().map(|s| s.name.clone()).collect();
+    assert_eq!(got, names);
+    assert_eq!(u.strs("city"), t.strs("city"));
+    u.keys(&["q"]);
+    assert_eq!(u.strs("amount * 2"), ["20", "14", "14", "6", "2"]);
+    // zR lists the earlier session, not the one running
+    u.keys(&["zR"]);
+    let s = u.last_screen.borrow().clone().unwrap();
+    let text: String = (0..s.area.height).map(|y| (0..s.area.width).map(|x| s[(x, y)].symbol()).collect::<String>()).collect();
+    assert!(text.contains("UTC  people,") && text.contains("1/1"), "{text}");
+}

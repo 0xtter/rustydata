@@ -41,6 +41,8 @@ options:
                         or NAME.yaml in ~/.config/rustydata/plugins/; `-p logs` opens syslog,
                         auth.log, access logs... by their names (or -f syslog)
       --timezone ZONE   show times with a zone in ZONE (UTC, Europe/Paris...)
+      --restore         reopen the sheets of the last session (every session is kept as .sql
+                        scripts in ~/.local/state/rustydata/sessions/; zR picks an older one)
   -h, --help            this help; press ^H or F1 inside for the commands
 
 At start, ~/.config/rustydata/init.sql (or $XDG_CONFIG_HOME/rustydata/init.sql) is run
@@ -60,6 +62,7 @@ fn main() {
     let mut extensions = vec![];
     let mut plugins: Vec<String> = vec![];
     let mut timezone: Option<String> = None;
+    let mut restore_last = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| args.next().unwrap_or_else(|| fail(&format!("{name} needs a value")));
@@ -83,6 +86,7 @@ fn main() {
             "-x" | "--extension" => extensions.push(val(&a)),
             "-p" | "--plugin" => plugins.push(val(&a)),
             "--timezone" => timezone = Some(val(&a)),
+            "--restore" => restore_last = true,
             "-q" | "--query" => sources.push(Source::Sql(val(&a))),
             f if f.starts_with('-') && f != "-" => fail(&format!("unknown option {f}")),
             f => sources.push(Source::File(f.to_string())),
@@ -90,7 +94,7 @@ fn main() {
     }
     // nothing that opens a sheet (no file, no query: maybe only statements)
     let opens = |s: &Source| matches!(s, Source::File(_)) || matches!(s, Source::Sql(q) if app::is_query(q));
-    if !sources.iter().any(opens) {
+    if !sources.iter().any(opens) && !restore_last {
         // no file: the current directory; piped input: stdin
         sources.push(Source::File(if std::io::stdin().is_terminal() { ".".into() } else { "-".into() }));
     }
@@ -149,6 +153,7 @@ fn main() {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/state")));
     if let Some(dir) = state {
         app.load_history(dir.join("rustydata/history"));
+        app.backup_dir = Some(dir.join("rustydata/sessions"));
     }
     if let Some(init) = config_dir.as_ref().map(|c| c.join("rustydata/init.sql")).filter(|p| p.exists()) {
         match std::fs::read_to_string(&init) {
@@ -200,6 +205,9 @@ fn main() {
         if let Err(e) = res {
             errors.push(format!("{what}: {e}"));
         }
+    }
+    if restore_last && let Err(e) = app.restore_session(true) {
+        errors.push(format!("--restore: {e}"));
     }
     if !errors.is_empty() {
         app.status = errors.join("  |  ");

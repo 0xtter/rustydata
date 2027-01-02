@@ -342,25 +342,12 @@
 <text x="593.6" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="602.0" y="413.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  828.0</text>
 <text x="660.8" y="413.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="431.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 20</text>
-<text x="47.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="56.0" y="431.5" fill="#98c379" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-05-05 17:26:00</text>
-<text x="215.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="224.0" y="431.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Linus   </text>
-<text x="291.2" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="299.6" y="431.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">South </text>
-<text x="350.0" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="358.4" y="431.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">monitor </text>
-<text x="425.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="434.0" y="431.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
-<text x="509.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="518.0" y="431.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        3</text>
-<text x="593.6" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="602.0" y="431.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  882.0</text>
-<text x="660.8" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="14.0" y="449.5" fill="#61afef" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╭─</text>
-<text x="30.8" y="449.5" fill="#56b6c2" textLength="361.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> 5/130 · ↑↓ choose · Enter run · Esc close </text>
-<text x="392.0" y="449.5" fill="#61afef" textLength="546.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">────────────────────────────────────────────────────────────────╮</text>
+<text x="14.0" y="431.5" fill="#61afef" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╭─</text>
+<text x="30.8" y="431.5" fill="#56b6c2" textLength="361.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> 6/131 · ↑↓ choose · Enter run · Esc close </text>
+<text x="392.0" y="431.5" fill="#61afef" textLength="546.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">────────────────────────────────────────────────────────────────╮</text>
+<text x="14.0" y="449.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="449.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> restore-session        reopen the sheets of an earlier session: every session is kept as .sql scripts aft… </text>
+<text x="929.6" y="449.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="467.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="22.4" y="467.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive-copy              open this cell (JSON, struct, list) as a sheet; on a frequency bin or database tab… </text>
 <text x="929.6" y="467.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>

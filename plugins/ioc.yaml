@@ -1,98 +1,71 @@
-# Indicators of compromise: extract IPs, domains, URLs, hashes and emails from text, and select
-# the rows matching a list of indicators (a text file, one per line, # for comments).
-# Load it with zL (or `plugins: [ioc]` in config.yaml).
+# Indicators of compromise, on DuckDB's netquack extension (IPs, domains with the Public Suffix
+# List, URLs, refanging, IP ranges and types): extract them from text, select the rows matching a
+# list of indicators (a text file, one per line, # for comments), private or public IPs, a range.
+# Load it with zL (or `plugins: [ioc]` in config.yaml). netquack's own functions (extract_domain,
+# ip_type, get_tranco_rank...) are then in the function palette too.
 name: ioc
-description: extract IPs, domains, URLs, hashes, emails; match an IOC list; private IPs, CIDR
+description: "on netquack: extract IPs, domains, URLs, hashes, emails; match an IOC list; IP types and ranges"
+extensions: [netquack]
 macros:
-  - name: ioc_ipv4s
-    args: [s]
-    sql: regexp_extract_all(CAST(s AS VARCHAR), '\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b')
-    help: the IPv4 addresses in a text
-  - name: ioc_domains
-    args: [s]
-    # a known top-level part, so file names (cmd.exe) are left out
-    sql: |-
-      list_filter(regexp_extract_all(lower(CAST(s AS VARCHAR)), '\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,23}\b'),
-        lambda d: NOT regexp_matches(d, '\.(exe|dll|sys|bat|cmd|ps1|vbs|js|txt|log|tmp|dat|ini|lnk|zip|rar|7z|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|html?|php|aspx?|json|xml|csv|py|sh)$')
-          AND NOT regexp_matches(d, '^[0-9.]+$'))
-    help: the domain names in a text (not file names, not IPs)
-  - name: ioc_urls
-    args: [s]
-    sql: regexp_extract_all(CAST(s AS VARCHAR), '(?i)\b(?:https?|ftp|hxxps?)://[^\s"''<>]+')
-    help: the URLs in a text (also defanged hxxp://)
   - name: ioc_hashes
     args: [s]
     sql: regexp_extract_all(lower(CAST(s AS VARCHAR)), '\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b')
     help: the MD5, SHA-1 and SHA-256 hashes in a text
   - name: ioc_emails
     args: [s]
-    sql: regexp_extract_all(lower(CAST(s AS VARCHAR)), '\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b')
-    help: the email addresses in a text
-  - name: refang
-    args: [s]
-    sql: regexp_replace(regexp_replace(regexp_replace(CAST(s AS VARCHAR), '\[\.\]|\(\.\)|\{\.\}', '.', 'g'), '(?i)hxxp', 'http', 'g'), '\[:\]', ':', 'g')
-    help: undo defanging (1.2.3[.]4, hxxp://) so the text matches
-  - name: ipv4_int
-    args: [ip]
-    sql: |-
-      try_cast(split_part(ip, '.', 1) AS BIGINT) * 16777216 + try_cast(split_part(ip, '.', 2) AS BIGINT) * 65536
-        + try_cast(split_part(ip, '.', 3) AS BIGINT) * 256 + try_cast(split_part(ip, '.', 4) AS BIGINT)
-    help: an IPv4 address as a number
-  - name: in_cidr
-    args: [ip, cidr]
-    sql: |-
-      ipv4_int(CAST(ip AS VARCHAR)) // (2 ** (32 - coalesce(try_cast(nullif(split_part(cidr, '/', 2), '') AS INTEGER), 32)))::BIGINT
-        = ipv4_int(split_part(cidr, '/', 1)) // (2 ** (32 - coalesce(try_cast(nullif(split_part(cidr, '/', 2), '') AS INTEGER), 32)))::BIGINT
-    help: whether an IPv4 address is in a range (10.0.0.0/8)
-  - name: ip_private
-    args: [ip]
-    sql: |-
-      in_cidr(ip, '10.0.0.0/8') OR in_cidr(ip, '172.16.0.0/12') OR in_cidr(ip, '192.168.0.0/16')
-        OR in_cidr(ip, '127.0.0.0/8') OR in_cidr(ip, '169.254.0.0/16') OR in_cidr(ip, '100.64.0.0/10')
-    help: whether an IPv4 address is private, loopback, link-local or CGNAT
+    sql: regexp_extract_all(lower(refang(CAST(s AS VARCHAR))), '\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b')
+    help: the email addresses in a text (also defanged ones)
   - name: ioc_list
     args: [path]
     table: |-
-      SELECT DISTINCT lower(trim(v)) AS ioc
+      SELECT DISTINCT lower(refang(trim(v))) AS ioc
       FROM (SELECT unnest(string_split(replace(content, chr(13), ''), chr(10))) AS v FROM read_text(path))
       WHERE trim(v) <> '' AND NOT starts_with(trim(v), '#')
-    help: the indicators of a text file, one per line (lowercase)
+    help: the indicators of a text file, one per line (refanged, lowercase)
 commands:
   - name: extract-ips
-    help: add a column with the IPv4 addresses found in this column (a list; zM makes rows)
-    column: ioc_ipv4s({col})
+    help: add a column with the IPv4 and IPv6 addresses in this column (a list; zM makes rows)
+    column: extract_ips(refang(CAST({col} AS VARCHAR)))
     title: "{colname}_ips"
   - name: extract-domains
-    help: add a column with the domain names found in this column
-    column: ioc_domains(refang({col}))
+    help: add a column with the domain names in this column (known top-level domains only)
+    column: extract_domains(refang(CAST({col} AS VARCHAR)))
     title: "{colname}_domains"
   - name: extract-urls
-    help: add a column with the URLs found in this column
-    column: ioc_urls({col})
+    help: add a column with the URLs in this column (also defanged hxxp://...)
+    column: extract_urls(refang(CAST({col} AS VARCHAR)))
     title: "{colname}_urls"
   - name: extract-hashes
-    help: add a column with the MD5, SHA-1 and SHA-256 hashes found in this column
+    help: add a column with the MD5, SHA-1 and SHA-256 hashes in this column
     column: ioc_hashes({col})
     title: "{colname}_hashes"
   - name: extract-emails
-    help: add a column with the email addresses found in this column
+    help: add a column with the email addresses in this column
     column: ioc_emails({col})
     title: "{colname}_emails"
+  - name: add-ip-type
+    help: add a column with the type of the IP in this column (public, private, loopback, cgnat...)
+    column: ip_type(CAST({col} AS VARCHAR))
+    title: "{colname}_type"
+  - name: add-domain
+    help: add a column with the registrable domain of the URL or host in this column
+    column: extract_domain(CAST({col} AS VARCHAR))
+    title: "{colname}_domain"
   - name: select-ioc-equal
     help: select the rows whose value in this column is in an IOC list (a file, one per line)
     ask: ["IOC list file: "]
-    select: lower(refang(CAST({col} AS VARCHAR))) IN (SELECT refang(ioc) FROM ioc_list({1}))
+    select: lower(refang(CAST({col} AS VARCHAR))) IN (SELECT ioc FROM ioc_list({1}))
   - name: select-ioc-contains
     help: select the rows whose value in this column contains any indicator of an IOC list
     ask: ["IOC list file: "]
-    select: EXISTS (SELECT 1 FROM ioc_list({1}) WHERE contains(lower(refang(CAST({col} AS VARCHAR))), refang(ioc)))
+    select: EXISTS (SELECT 1 FROM ioc_list({1}) WHERE contains(lower(refang(CAST({col} AS VARCHAR))), ioc))
   - name: select-private-ips
-    help: select the rows whose IPv4 in this column is private (10/8, 172.16/12, 192.168/16...)
-    select: ip_private({col})
+    help: select the rows whose IP in this column is private or reserved (not routable)
+    select: is_bogon(CAST({col} AS VARCHAR))
   - name: select-public-ips
-    help: select the rows whose IPv4 in this column is public
-    select: NOT ip_private({col})
-  - name: select-in-cidr
-    help: select the rows whose IPv4 in this column is in a range (e.g. 10.1.0.0/16)
+    help: select the rows whose IP in this column is public
+    select: ip_type(CAST({col} AS VARCHAR)) = 'public'
+  - name: select-in-range
+    help: select the rows whose IP in this column is in a range (CIDR, IPv4 or IPv6, e.g. 10.1.0.0/16)
     ask: ["range (CIDR): "]
-    select: in_cidr({col}, {1})
+    select: ip_in_range(CAST({col} AS VARCHAR), {1})

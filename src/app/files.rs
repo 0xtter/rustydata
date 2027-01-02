@@ -88,6 +88,15 @@ impl<B: Backend> App<B> {
         if loader::extension(path) == "sql" {
             return self.open_script(path);
         }
+        // a local file by its full path: saved and backed up sessions replay from any folder
+        let full;
+        let path = match std::path::absolute(path) {
+            Ok(p) if !path.contains("://") && path != "-" && p.is_file() => {
+                full = p.to_string_lossy().into_owned();
+                full.as_str()
+            }
+            _ => path,
+        };
         // a plugin format: by -f, else by the file's name
         if path != "-" && let Some(rel) = self.plugin_format(path, self.opts.filetype.as_deref()) {
             return self.open_rel(loader::title_of(path), rel, RelKind::Data, vec![], false);
@@ -237,4 +246,161 @@ impl<B: Backend> App<B> {
         let made = (self.db.adopt(name), nt, made_by);
         self.push_made(made, title, SheetKind::Data { source: None }, &[], history)
     }
+}
+
+/// Sessions kept in the backup folder; older ones are deleted.
+const SESSIONS_KEPT: usize = 30;
+
+/// `secs` after 1970 as `YYYY-MM-DD_HH-MM-SS` (UTC): sessions sort by their names.
+fn utc_stamp(secs: u64) -> String {
+    let (days, rem) = ((secs / 86400) as i64, secs % 86400);
+    // days to a civil date (proleptic Gregorian)
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + (m <= 2) as i64;
+    format!("{y:04}-{m:02}-{d:02}_{:02}-{:02}-{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// A session folder's time: 2027-01-02 10:20:30.
+fn when(session: &str) -> String {
+    format!("{} {}", &session[..10], session[11..19].replace('-', ":"))
+}
+
+impl<B: Backend> App<B> {
+    /// The data sheets as `.sql` scripts, bottom of the stack first: (file name, script).
+    fn session_scripts(&self) -> Vec<(String, String)> {
+        self.sheets
+            .iter()
+            .filter(|s| matches!(s.kind, SheetKind::Data { .. } | SheetKind::Freq { .. }))
+            .enumerate()
+            .map(|(i, s)| {
+                let name: String = s.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+                let script = self.setup.iter().cloned().chain(s.sql_lines()).collect::<Vec<_>>().join("\n") + "\n";
+                (format!("{:02}-{name}.sql", i + 1), script)
+            })
+            .collect()
+    }
+
+    /// After every command: the sheets of the session as scripts in its folder, when they changed,
+    /// so that a quit by mistake or a crash loses nothing (zR, --restore).
+    pub(super) fn backup(&mut self) {
+        let Some(dir) = self.backup_dir.clone() else { return };
+        let scripts = self.session_scripts();
+        let all: String = scripts.iter().map(|s| format!("{}\n{}", s.0, s.1)).collect();
+        if scripts.is_empty() || self.session.as_ref().is_some_and(|s| s.1 == all) {
+            return;
+        }
+        let first = self.session.is_none();
+        let name = match &self.session {
+            Some((n, _)) => n.clone(),
+            None => {
+                let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let base = format!("{}_{}", utc_stamp(secs), std::process::id());
+                // two sessions in one process and second (tests)
+                let mut name = base.clone();
+                for n in 2.. {
+                    if !dir.join(&name).exists() {
+                        break;
+                    }
+                    name = format!("{base}_{n}");
+                }
+                name
+            }
+        };
+        let folder = dir.join(&name);
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&folder)?;
+            for e in std::fs::read_dir(&folder)?.flatten() {
+                if e.path().extension().is_some_and(|x| x == "sql") {
+                    std::fs::remove_file(e.path())?;
+                }
+            }
+            scripts.iter().try_for_each(|(f, s)| std::fs::write(folder.join(f), s))
+        };
+        // a backup that fails must not stop the work: it is tried again after the next command
+        if write().is_ok() {
+            self.session = Some((name, all));
+        }
+        if first {
+            let mut old = self.sessions();
+            for s in old.split_off(SESSIONS_KEPT.min(old.len())) {
+                let _ = std::fs::remove_dir_all(dir.join(s));
+            }
+        }
+    }
+
+    /// The kept sessions, newest first (folders named by `backup`).
+    fn sessions(&self) -> Vec<String> {
+        let Some(dir) = &self.backup_dir else { return vec![] };
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().into_string().ok())
+            // ours only: 2027-01-02_10-20-30_1234
+            .filter(|n| n.len() > 20 && n.as_bytes()[4] == b'-' && n.as_bytes()[10] == b'_' && n.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '_'))
+            .collect();
+        names.sort_by(|a, b| b.cmp(a));
+        names
+    }
+
+    /// zR: an earlier session (newest first) opened again, its sheets in their order. `latest`:
+    /// the last one, without asking (--restore).
+    pub fn restore_session(&mut self, latest: bool) -> Res<()> {
+        let dir = self.backup_dir.clone().ok_or("no folder for sessions")?;
+        let current = self.session.as_ref().map(|s| s.0.clone());
+        let names: Vec<String> = self.sessions().into_iter().filter(|n| Some(n) != current.as_ref()).collect();
+        let files = |n: &str| -> Vec<std::path::PathBuf> {
+            let mut f: Vec<_> = std::fs::read_dir(dir.join(n)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "sql")).collect();
+            f.sort();
+            f
+        };
+        let sheet_name = |p: &std::path::Path| p.file_stem().map_or(String::new(), |s| s.to_string_lossy().split_once('-').map_or(s.to_string_lossy().to_string(), |x| x.1.to_string()));
+        let pick = if latest {
+            0
+        } else {
+            let items: Vec<String> = names
+                .iter()
+                .map(|n| {
+                    let sheets: Vec<String> = files(n).iter().map(|p| sheet_name(p)).collect();
+                    format!("{} UTC  {}", when(n), sheets.join(", "))
+                })
+                .collect();
+            self.pick("reopen session: ", &items).ok_or(CANCELLED)?
+        };
+        let name = names.get(pick).ok_or("no earlier session kept")?;
+        let mut opened = 0;
+        let mut failed = vec![];
+        for f in files(name) {
+            match self.open_script(&f.to_string_lossy()) {
+                Ok(()) => {
+                    self.shm().name = sheet_name(&f);
+                    opened += 1;
+                }
+                Err(e) => failed.push(format!("{}: {e}", sheet_name(&f))),
+            }
+        }
+        if failed.is_empty() {
+            self.msg(format!("reopened {opened} sheets of the session of {} UTC", when(name)));
+            Ok(())
+        } else {
+            Err(format!("reopened {opened} sheets; {}", failed.join("; ")))
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn utc_stamps() {
+    assert_eq!(utc_stamp(0), "1970-01-01_00-00-00");
+    assert_eq!(utc_stamp(1709287200), "2024-03-01_10-00-00");
+    assert_eq!(utc_stamp(951782400 + 86399), "2000-02-29_23-59-59");
+    assert_eq!(when("2027-01-02_10-20-30_99"), "2027-01-02 10:20:30");
 }
