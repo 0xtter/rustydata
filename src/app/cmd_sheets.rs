@@ -149,6 +149,7 @@ impl<B: Backend> App<B> {
             "set-timezone" => self.set_timezone()?,
             "load-plugin" => self.load_plugin_form()?,
             "restore-session" => self.restore_session(false)?,
+            "open-as" => self.open_as_form()?,
             "function-palette" => {
                 let sql = "SELECT function_name, function_type, bool_or(coalesce(len(parameters), 0) > 0), \
                              coalesce(max(description), max(comment), ''), coalesce(max(extension_name), '') \

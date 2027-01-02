@@ -175,11 +175,53 @@ impl<B: Backend> App<B> {
         Some(format!("{}({})", f.macro_name, lit(path)))
     }
 
-    /// Ext > Plugins > open as: a file read by a plugin's table macro.
+    /// The files to open: on a directory sheet the selected ones, else the one under the cursor.
+    fn dir_files(&self) -> Vec<String> {
+        let s = self.sh();
+        let SheetKind::Directory { path } = &s.kind else { return vec![] };
+        let which = self.rows_cond(s.nsel > 0);
+        let sql = format!("SELECT name FROM {} WHERE {which} ORDER BY rowid", s.table.q());
+        let names: Vec<String> = self.db.conn.prepare(&sql).and_then(|mut st| st.query_map([], |r| r.get(0))?.collect()).unwrap_or_default();
+        names.into_iter().filter(|n| !n.ends_with('/')).map(|n| path.join(n).to_string_lossy().into_owned()).collect()
+    }
+
+    /// The files a format opens: those of the directory sheet, else a path asked for.
+    fn files_to_open(&mut self, how: &str) -> Res<Vec<String>> {
+        let files = self.dir_files();
+        if !files.is_empty() {
+            return Ok(files);
+        }
+        Ok(vec![home_path(self.ask(&format!("open with {how}: "), "")?.trim())])
+    }
+
+    /// Ext > Plugins > open as: files read by a plugin's table macro.
     pub(super) fn open_as(&mut self, macro_name: &str) -> Res<()> {
-        let path = self.ask(&format!("open with {macro_name}: "), "")?;
-        let path = home_path(path.trim());
-        self.open_rel(loader::title_of(&path), format!("{macro_name}({})", lit(&path)), RelKind::Data, vec![], false)
+        for path in self.files_to_open(macro_name)? {
+            self.open_rel(loader::title_of(&path), format!("{macro_name}({})", lit(&path)), RelKind::Data, vec![], false)?;
+        }
+        Ok(())
+    }
+
+    /// O: the file under the cursor of a directory sheet (or the selected ones, or a path) opened
+    /// with a format picked from the built-in readers and the plugins' formats.
+    pub(super) fn open_as_form(&mut self) -> Res<()> {
+        let plugin: Vec<(String, String)> = self.plugins.iter().flat_map(|p| p.formats.iter().map(move |f| (format!("{}  (plugin {})", f.name, p.name), f.macro_name.clone()))).collect();
+        let builtin: Vec<&str> = loader::registry().iter().map(|l| l.name()).collect();
+        let mut items: Vec<String> = plugin.iter().map(|p| p.0.clone()).collect();
+        items.extend(builtin.iter().map(|b| format!("{b}  (built in)")));
+        if plugin.is_empty() {
+            items.push("more formats: load a plugin (zL), e.g. logs".into());
+        }
+        let i = self.pick("open as: ", &items).ok_or(CANCELLED)?;
+        if let Some((_, m)) = plugin.get(i) {
+            return self.open_as(&m.clone());
+        }
+        let Some(name) = builtin.get(i - plugin.len()).map(|b| b.to_string()) else { return self.load_plugin_form() };
+        let files = self.files_to_open(&name)?;
+        let old = self.opts.filetype.replace(name);
+        let r = files.iter().try_for_each(|f| self.open(f));
+        self.opts.filetype = old;
+        r
     }
 
     /// b, gb: puts the cursor row (or the selected rows) in a category, picked or typed (a new

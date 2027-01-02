@@ -213,7 +213,8 @@ them, and file formats. Three come with rustydata, loaded only when asked for:
   or containing, one of them), private or public IPs, an IPv4 or IPv6 range. netquack's own
   functions (`ip_type`, `extract_domain`, `get_tranco_rank`...) are then in the function palette.
 - **logs**: file formats, opened by the file's name (`auth.log.2.gz`, `access.log`, `pfirewall.log`...)
-  or `-f NAME`, or Ext > Plugins > logs > open as: `syslog`, `authlog` (sshd, sudo, PAM: event, user,
+  or `-f NAME`, or `O` (a list of formats for the file under the cursor of a directory, or the
+  selected files; also File > open as) or Ext > Plugins > logs > open as: `syslog`, `authlog` (sshd, sudo, PAM: event, user,
   source IP), `journal` (`journalctl -o json`), `auditd`, `access-log` (Apache/nginx), `evtx-json`
   (Windows event logs as JSON lines from `evtx_dump -o jsonl`: event id, user, IP, logon type,
   process, command line), `pfirewall` (Windows Firewall), `iptables` (ufw), `filterlog` (pfSense),

@@ -210,3 +210,26 @@ fn time_zone() {
     t.keys(&["zT", "Asia/Tokyo", "Enter"]);
     assert_eq!(t.strs("t"), ["2024-03-01 19:00:00 +09"]);
 }
+
+#[test]
+fn open_as_from_a_directory() {
+    let mut t = T::new("openas");
+    t.file("notes.txt", "first line, with a comma\nsecond\n");
+    t.file("other.txt", "x\n");
+    t.app.load_plugin("logs").unwrap();
+    let dir = t.dir.to_string_lossy().into_owned();
+    t.app.open(&dir).unwrap();
+    // the cursor on notes.txt: O, a format from the list, no path to type
+    let row = t.strs("name").iter().position(|n| n == "notes.txt").unwrap();
+    t.app.sheets.last_mut().unwrap().cur_row = row as u64;
+    t.keys(&["O", "lines", "Enter"]);
+    assert_eq!(t.strs("line"), ["first line, with a comma", "second"], "{}", t.app.status);
+    // the selected files, each as a sheet; a built-in reader too
+    t.keys(&["q"]);
+    let first = t.strs("name").iter().position(|n| n == "notes.txt").unwrap().min(t.strs("name").iter().position(|n| n == "other.txt").unwrap());
+    t.app.sheets.last_mut().unwrap().cur_row = first as u64;
+    t.keys(&["s", "s"]);
+    let n = t.app.sheets.len();
+    t.keys(&["O", "csv  (built", "Enter"]);
+    assert_eq!(t.app.sheets.len(), n + 2, "{}", t.app.status);
+}
