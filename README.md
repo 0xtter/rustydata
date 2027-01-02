@@ -217,10 +217,15 @@ lists them and explains how to write one.
   Saved and kept `.sql` sessions create the macros again.
 - **Offline**: downloaded plugins are kept in `~/.cache/rustydata/plugins/`; they load without
   the network, and their formats still open files by themselves.
-- **Nothing to load first**: `rustydata audit.log` (or `Enter` on it) with no plugin loaded or
-  downloaded: a file of an unknown type (not csv, json, parquet...) that no local plugin knows
-  brings the repositories' plugins into the cache (once a day at most), and the one that knows it
-  opens it.
+- **Updated at start**: rustydata checks each repository at start and downloads its plugins into
+  the cache only when it changed: a GitHub repository by its last commit (its plugins are then
+  taken at that commit), another host by its `index.yaml`, a folder every time. Nothing to load
+  first: `rustydata audit.log` opens with the logs plugin's parser. `plugin_updates: daily` checks
+  once a day, `never` not at all (`zL` still does).
+- **Offline**: `offline: true` in config.yaml (or `--offline`): no network at all: no update at
+  start, no extension downloads by DuckDB (installed ones still load), plugins from the cache.
+  Downloads use a 5 s timeout and no retry, so an unreachable network costs seconds at start, not
+  minutes.
 - **Repositories**: `plugin_repos:` in config.yaml, searched in order; a repository is a URL or a
   folder holding an `index.yaml` (the plugins' names, files and descriptions).
 - **Bundled**: `text` is compiled in (`bundled/`): the `lines` format (any text file, one row per
@@ -245,6 +250,8 @@ keys:                   # your keys: key: command name (^H lists the names)
 plugins: [logs, ioc]     # loaded at start (-p): from your plugins folder, bundled, or a repository
 plugin_repos:            # plugin repositories (URLs or folders with an index.yaml), in order
   - https://raw.githubusercontent.com/0xtter/rustydata_plugins/main   # the default
+plugin_updates: start    # check the repositories at start (start), once a day (daily), never
+offline: false           # true: no network at all (--offline)
 timezone: Europe/Paris  # times with a zone are shown in it (--timezone, zT)
 ```
 

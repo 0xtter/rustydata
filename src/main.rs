@@ -43,6 +43,8 @@ options:
       --check-plugin PATH...  check plugin files or repository folders (index.yaml): they
                         parse, and their tests pass
       --timezone ZONE   show times with a zone in ZONE (UTC, Europe/Paris...)
+      --offline         no network: no plugin updates at start, no extension downloads
+                        (also `offline: true` in config.yaml)
       --restore         reopen the sheets of the last session (every session is kept as .sql
                         scripts in ~/.local/state/rustydata/sessions/; zR picks an older one)
   -h, --help            this help; press ^H or F1 inside for the commands
@@ -65,6 +67,7 @@ fn main() {
     let mut plugins: Vec<String> = vec![];
     let mut timezone: Option<String> = None;
     let mut restore_last = false;
+    let mut offline = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| args.next().unwrap_or_else(|| fail(&format!("{name} needs a value")));
@@ -89,6 +92,7 @@ fn main() {
             "-p" | "--plugin" => plugins.push(val(&a)),
             "--timezone" => timezone = Some(val(&a)),
             "--restore" => restore_last = true,
+            "--offline" => offline = true,
             "--check-plugin" => {
                 let paths: Vec<String> = args.by_ref().collect();
                 std::process::exit(if plugin::check_paths(&paths) { 0 } else { 1 });
@@ -187,6 +191,18 @@ fn main() {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache")))
         .map(|c| c.join("rustydata/plugins"));
+    // offline: nothing tries the network (DuckDB would try to download a missing extension)
+    app.offline = offline || cfg.offline.unwrap_or(false);
+    if app.offline {
+        let _ = app.db.conn.execute_batch("SET GLOBAL autoinstall_known_extensions = false;");
+    }
+    let updates = cfg.plugin_updates.as_deref().unwrap_or("start");
+    if !app.offline && updates != "never" {
+        let failed = app.update_plugins(updates == "daily");
+        if !failed.is_empty() {
+            errors.push(format!("plugin repositories not reached ({}): the plugins downloaded before are used; `offline: true` in config.yaml stops trying", failed.join("; ")));
+        }
+    }
     for p in cfg.plugins.iter().chain(&plugins) {
         if let Err(e) = app.load_plugin(p) {
             errors.push(format!("plugin {p}: {e}"));

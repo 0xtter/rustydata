@@ -14,6 +14,8 @@
 //! timezone: Europe/Paris  # times with a zone are shown in it (like zT)
 //! plugin_repos:           # where zL lists plugins from (URLs or folders with an index.yaml);
 //!   - https://raw.githubusercontent.com/0xtter/rustydata_plugins/main   # the default
+//! plugin_updates: start   # check the repositories at start (start), once a day (daily), or never
+//! offline: false          # true: no network at all (no plugin updates, no extension downloads)
 //! ```
 //!
 //! Options given on the command line win. Mistakes are reported at start, the rest still applies.
@@ -32,6 +34,9 @@ pub struct Config {
     pub timezone: Option<String>,
     /// None: the default repository.
     pub plugin_repos: Option<Vec<String>>,
+    /// start, daily or never (None: start).
+    pub plugin_updates: Option<String>,
+    pub offline: Option<bool>,
 }
 
 /// Parses the file's text; the errors are about what could not be used.
@@ -59,8 +64,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
     for (k, v) in &map {
         let key = scalar(k).unwrap_or_default();
         match key.as_str() {
-            "ascii" | "mouse" => match v.as_bool() {
+            "ascii" | "mouse" | "offline" => match v.as_bool() {
                 Some(b) if key == "ascii" => cfg.ascii = Some(b),
+                Some(b) if key == "offline" => cfg.offline = Some(b),
                 Some(b) => cfg.mouse = Some(b),
                 None => errors.push(format!("{key}: true or false")),
             },
@@ -68,6 +74,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             "sql" => cfg.sql = strings(v, "sql", &mut errors),
             "plugins" => cfg.plugins = strings(v, "plugins", &mut errors),
             "plugin_repos" => cfg.plugin_repos = Some(strings(v, "plugin_repos", &mut errors)),
+            "plugin_updates" => match scalar(v).as_deref() {
+                Some(m @ ("start" | "daily" | "never")) => cfg.plugin_updates = Some(m.to_string()),
+                _ => errors.push("plugin_updates: start, daily or never".into()),
+            },
             "timezone" => match scalar(v) {
                 Some(z) => cfg.timezone = Some(z),
                 None => errors.push("timezone: a name such as UTC or Europe/Paris".into()),
@@ -84,7 +94,7 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Yaml::Null => {}
                 _ => errors.push("keys: `key: command` lines are expected".into()),
             },
-            other => errors.push(format!("unknown setting {other} (known: ascii, mouse, extensions, sql, keys, plugins, plugin_repos, timezone)")),
+            other => errors.push(format!("unknown setting {other} (known: ascii, mouse, offline, extensions, sql, keys, plugins, plugin_repos, plugin_updates, timezone)")),
         }
     }
     (cfg, errors)
@@ -118,8 +128,11 @@ mod tests {
         assert_eq!(parse("keys: [").1.len(), 1);
         assert_eq!(parse("extensions: netquack").0.extensions, ["netquack"]);
         let (c, e) = parse("plugins: [logs, ~/p.yaml]\ntimezone: Europe/Paris\n");
+        assert_eq!((c.plugins, c.timezone.as_deref(), e.len()), (vec!["logs".to_string(), "~/p.yaml".into()], Some("Europe/Paris"), 0));
         assert_eq!(parse("plugin_repos: [https://x.org/p, ~/mine]\n").0.plugin_repos, Some(vec!["https://x.org/p".to_string(), "~/mine".into()]));
         assert_eq!(parse("plugin_repos: []\n").0.plugin_repos, Some(vec![]));
-        assert_eq!((c.plugins, c.timezone.as_deref(), e.len()), (vec!["logs".to_string(), "~/p.yaml".into()], Some("Europe/Paris"), 0));
+        let (c, e) = parse("offline: true\nplugin_updates: daily\n");
+        assert_eq!((c.offline, c.plugin_updates.as_deref(), e.len()), (Some(true), Some("daily"), 0));
+        assert_eq!(parse("plugin_updates: sometimes\n").1.len(), 1);
     }
 }

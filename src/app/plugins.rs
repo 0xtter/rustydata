@@ -120,7 +120,22 @@ impl<B: Backend> App<B> {
             return std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"));
         }
         let sql = format!("SELECT content FROM read_text({})", lit(at));
-        self.bg(&format!("downloading {at}"), move |c| c.query_row(&sql, [], |r| r.get(0))).map_err(|e| format!("{at}: {e}"))
+        self.fetch_sql(at, sql)?.ok_or_else(|| format!("{at}: empty"))
+    }
+
+    /// One value of `sql`, which reads `at` over the network: a short timeout and no retry, so an
+    /// unreachable network costs seconds, not minutes.
+    fn fetch_sql(&mut self, at: &str, sql: String) -> Res<Option<String>> {
+        if self.offline {
+            return Err(format!("{at}: offline (config.yaml)"));
+        }
+        self.bg(&format!("downloading {at}"), move |c| {
+            let _ = c.execute_batch("LOAD httpfs; SET http_timeout = 5; SET http_retries = 0;");
+            let got = c.query_row(&sql, [], |r| r.get(0));
+            let _ = c.execute_batch("RESET http_timeout; RESET http_retries;");
+            got
+        })
+        .map_err(|e| format!("{at}: {e}"))
     }
 
     /// A repository's plugins, from its `index.yaml`.
@@ -273,12 +288,7 @@ impl<B: Backend> App<B> {
     /// bundled and downloaded plugins count too: one that is not loaded yet is loaded for it. Some((SQL relation,
     /// format, plugin)).
     pub(super) fn plugin_format(&mut self, path: &str, filetype: Option<&str>) -> Res<Option<(String, String, String)>> {
-        let mut found = self.find_format(path, filetype);
-        // nothing here knows it: the repositories may (not for a file a built-in reader opens)
-        if found.is_none() && (filetype.is_some() || !known_ext(&loader::extension(path))) && self.sync_repos() {
-            found = self.find_format(path, filetype);
-        }
-        let Some((call, format, name)) = found else { return Ok(None) };
+        let Some((call, format, name)) = self.find_format(path, filetype) else { return Ok(None) };
         if !self.plugins.iter().any(|x| x.name == name) {
             self.load_plugin(&name)?;
         }
@@ -300,32 +310,89 @@ impl<B: Backend> App<B> {
         found.map(|(p, f)| (format!("{}({})", f.macro_name, lit(path)), f.name.clone(), p.name.clone()))
     }
 
-    /// Copies the plugins of the repositories into the cache (not loading them), so that their
-    /// formats open files with nothing downloaded before: at most once a run, and once a day.
-    /// Whether it got any.
-    fn sync_repos(&mut self) -> bool {
-        let Some(dir) = self.plugin_cache.clone() else { return false };
-        if self.plugin_repos.is_empty() || std::mem::replace(&mut self.synced, true) {
-            return false;
+    /// At start (`plugin_updates`: start, or daily): each repository's plugins downloaded into
+    /// the cache, only when the repository changed since: a GitHub one by its last commit (then
+    /// downloaded at that commit), another by its index.yaml, a folder every time (no network).
+    /// What could not be reached.
+    pub fn update_plugins(&mut self, daily: bool) -> Vec<String> {
+        let Some(dir) = self.plugin_cache.clone() else { return vec![] };
+        let state = dir.join("repos.txt");
+        let age = std::fs::metadata(&state).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if daily && age.is_some_and(|a| a.as_secs() < 86400) {
+            return vec![];
         }
-        let stamp = dir.join(".synced");
-        let fresh = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < 86400);
-        if fresh {
-            return false;
-        }
+        // one line per repository: revision, URL, the plugins it gave
+        let old = std::fs::read_to_string(&state).unwrap_or_default();
+        let mut known: Vec<(String, String, String)> = old
+            .lines()
+            .filter_map(|l| {
+                let mut f = l.splitn(3, '\t').map(str::to_string);
+                Some((f.next()?, f.next()?, f.next().unwrap_or_default()))
+            })
+            .collect();
+        let mut failed = vec![];
         let mut got = std::collections::HashSet::new();
         for repo in self.plugin_repos.clone() {
-            for e in self.repo_index(&repo).unwrap_or_default() {
-                // a name in two repositories: the first one's
-                if !got.contains(&e.name) && self.download(&repo, &e.file).is_ok() {
-                    got.insert(e.name);
+            let (rev, base) = match self.repo_revision(&repo) {
+                Ok(r) => r,
+                Err(e) => {
+                    failed.push(e);
+                    continue;
+                }
+            };
+            let cached = |names: &str| names.split(',').filter(|n| !n.is_empty()).all(|n| dir.join(format!("{n}.yaml")).is_file());
+            if known.iter().any(|(r, u, names)| *u == repo && *r == rev && cached(names)) {
+                got.extend(known.iter().filter(|k| k.1 == repo).flat_map(|k| k.2.split(',').map(str::to_string).collect::<Vec<_>>()));
+                continue;
+            }
+            match self.repo_index(&base) {
+                Err(e) => failed.push(e),
+                Ok(list) => {
+                    let mut names = vec![];
+                    for e in list {
+                        // a name in two repositories: the first one's
+                        if got.insert(e.name.clone()) {
+                            match self.download(&base, &e.file) {
+                                Ok(_) => names.push(e.name),
+                                Err(x) => failed.push(x),
+                            }
+                        }
+                    }
+                    known.retain(|k| k.1 != repo);
+                    known.push((rev, repo.clone(), names.join(",")));
                 }
             }
         }
-        if !got.is_empty() {
-            let _ = std::fs::write(&stamp, "");
+        let text: String = known.iter().map(|(r, u, n)| format!("{r}\t{u}\t{n}\n")).collect();
+        let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&state, text));
+        failed
+    }
+
+    /// A repository's revision, and where to download its files from: a GitHub repository's last
+    /// commit (its files at that commit), else a hash of its index.yaml; a folder: always new.
+    fn repo_revision(&mut self, repo: &str) -> Res<(String, String)> {
+        let base = repo.trim_end_matches('/').to_string();
+        if !base.contains("://") {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            return Ok((format!("folder-{now}"), base));
         }
-        !got.is_empty()
+        if let Some(rest) = base.strip_prefix("https://raw.githubusercontent.com/") {
+            let p: Vec<&str> = rest.splitn(4, '/').collect();
+            if p.len() >= 3 {
+                let api = format!("https://api.github.com/repos/{}/{}/commits/{}", p[0], p[1], p[2]);
+                let sql = format!("SELECT json_extract_string(content, '$.sha') FROM read_text({})", lit(&api));
+                // the API may refuse (rate limit): then as any other host
+                if let Ok(Some(sha)) = self.fetch_sql(&api, sql) {
+                    let sub = p.get(3).map_or(String::new(), |s| format!("/{s}"));
+                    return Ok((sha.clone(), format!("https://raw.githubusercontent.com/{}/{}/{sha}{sub}", p[0], p[1])));
+                }
+            }
+        }
+        let index = self.fetch(&format!("{base}/index.yaml"))?;
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        index.hash(&mut h);
+        Ok((format!("index-{:016x}", h.finish()), base))
     }
 
     /// The first non-empty lines of a local text file (also .gz), to recognize its format; none

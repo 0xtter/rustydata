@@ -38,8 +38,11 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   --check-plugin .` there runs their tests), not in this one; they use an existing extension's
   functions when one has them (`extensions: [netquack]`) rather than hand-written regexes.
   Downloads go through DuckDB (`read_text`, httpfs): no HTTP crate.
-  A file of an unknown extension that no local format opens triggers `sync_repos` (every
-  repository plugin into the cache, once a run and once a day: `.synced`), then a second look.
+  `update_plugins` at start (config `plugin_updates`) fills the cache: a repository is downloaded
+  again only when its revision changed (GitHub: last commit via the API, files at that commit;
+  else a hash of index.yaml; folders: always), state in `cache/repos.txt`. `offline` (config,
+  --offline) stops every network use: `fetch_sql` refuses, DuckDB's extension autoinstall is off.
+  Network reads use `http_timeout = 5`, no retries.
   Macros are created with `run_statement` (both connections, kept in `setup` for `.sql` replays).
   Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
   contain `: `; every plugin carries `tests:` (samples of its formats). Opening a file tries the

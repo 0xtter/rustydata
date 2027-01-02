@@ -156,31 +156,6 @@ fn plugins_from_a_repository() {
     assert_eq!(t.app.plugins.iter().find(|p| p.name == "keyval").unwrap().description, "my own");
 }
 
-#[test]
-fn a_log_opens_with_nothing_downloaded_before() {
-    let mut t = T::new("sync");
-    let repo = repo(&t);
-    let cache = t.dir.join("cache");
-    t.app.plugin_repos = vec![repo];
-    t.app.plugin_cache = Some(cache.clone());
-    // a CSV does not reach the repositories
-    let c = t.file("a.csv", "x\n1\n");
-    t.app.open(&c).unwrap();
-    assert!(!cache.exists());
-    // a file no local plugin knows: the repositories' plugins come into the cache, one opens it
-    let f = t.file("who.log", "user=alice id=1\nuser=bob id=2\n");
-    t.app.open(&f).unwrap();
-    assert_eq!(t.strs("user"), ["alice", "bob"], "{}", t.app.status);
-    assert!(cache.join("keyval.yaml").is_file() && cache.join(".synced").is_file());
-    // once a day: another run does not download again
-    std::fs::remove_file(cache.join("keyval.yaml")).unwrap();
-    let mut u = T::new("sync2");
-    u.app.plugin_repos = t.app.plugin_repos.clone();
-    u.app.plugin_cache = Some(cache.clone());
-    let g = u.file("other.log", "nothing known\n");
-    u.app.open(&g).unwrap();
-    assert!(!cache.join("keyval.yaml").exists(), "not downloaded again: the cache is fresh");
-}
 
 /// The default repository on GitHub: `cargo test -- --ignored` (network).
 #[test]
@@ -189,8 +164,73 @@ fn audit_log_from_the_default_repository() {
     let mut t = T::new("github");
     t.app.plugin_repos = vec![crate::plugin::DEFAULT_REPO.to_string()];
     t.app.plugin_cache = Some(t.dir.join("cache"));
+    // what rustydata does at start
+    assert_eq!(t.app.update_plugins(false), Vec::<String>::new());
     let f = t.file("audit.log", "type=USER_LOGIN msg=audit(1709287200.123:456): pid=1 uid=0 msg='op=login acct=\"root\" res=failed'\n");
     t.app.open(&f).unwrap();
     assert!(t.app.status.starts_with("read as auditd (plugin logs"), "{}", t.app.status);
     assert_eq!(t.strs("type"), ["USER_LOGIN"]);
+}
+
+#[test]
+fn repositories_updated_at_start() {
+    let mut t = T::new("updates");
+    let repo = repo(&t);
+    let cache = t.dir.join("cache");
+    // a URL repository (file:// here: the way of any host)
+    let url = format!("file://{repo}");
+    t.app.plugin_repos = vec![url.clone()];
+    t.app.plugin_cache = Some(cache.clone());
+    assert_eq!(t.app.update_plugins(false), Vec::<String>::new());
+    assert!(cache.join("keyval.yaml").is_file());
+    // then a file opens with it, nothing loaded before
+    let f = t.file("who.log", "user=alice id=1\nuser=bob id=2\n");
+    t.app.open(&f).unwrap();
+    assert_eq!(t.strs("user"), ["alice", "bob"], "{}", t.app.status);
+    // the repository did not change (its index.yaml): nothing downloaded again
+    let plugin = std::path::Path::new(&repo).join("plugins/keyval.yaml");
+    let first = std::fs::read_to_string(&plugin).unwrap();
+    std::fs::write(&plugin, first.replace("key=value lines", "changed")).unwrap();
+    t.app.update_plugins(false);
+    assert!(std::fs::read_to_string(cache.join("keyval.yaml")).unwrap().contains("key=value lines"));
+    // it changed: downloaded again
+    let index = std::path::Path::new(&repo).join("index.yaml");
+    std::fs::write(&index, std::fs::read_to_string(&index).unwrap() + "# v2\n").unwrap();
+    t.app.update_plugins(false);
+    assert!(std::fs::read_to_string(cache.join("keyval.yaml")).unwrap().contains("changed"));
+    // a cached plugin deleted comes back, even with the same revision
+    std::fs::remove_file(cache.join("keyval.yaml")).unwrap();
+    t.app.update_plugins(false);
+    assert!(cache.join("keyval.yaml").is_file());
+    // daily: checked once a day
+    std::fs::remove_file(cache.join("keyval.yaml")).unwrap();
+    t.app.update_plugins(true);
+    assert!(!cache.join("keyval.yaml").exists());
+    // offline: no network at all, said by zL; the cache still works
+    t.app.update_plugins(false);
+    t.app.offline = true;
+    let failed = t.app.update_plugins(false);
+    assert!(failed.len() == 1 && failed[0].contains("offline"), "{failed:?}");
+    t.keys(&["zL"]);
+    assert!(last_text(&t).contains("repository not reached: file://"), "{}", last_text(&t));
+    t.app.load_plugin("keyval").unwrap();
+}
+
+/// The default repository on GitHub, by its last commit: `cargo test -- --ignored` (network).
+#[test]
+#[ignore]
+fn github_repository_by_its_commit() {
+    let mut t = T::new("githubrev");
+    let cache = t.dir.join("cache");
+    t.app.plugin_repos = vec![crate::plugin::DEFAULT_REPO.to_string()];
+    t.app.plugin_cache = Some(cache.clone());
+    assert_eq!(t.app.update_plugins(false), Vec::<String>::new());
+    let state = std::fs::read_to_string(cache.join("repos.txt")).unwrap();
+    let sha = state.split('\t').next().unwrap();
+    assert!(sha.len() == 40 && state.contains("logs"), "{state}");
+    // the same commit: nothing downloaded again
+    let logs = cache.join("logs.yaml");
+    let when = std::fs::metadata(&logs).unwrap().modified().unwrap();
+    t.app.update_plugins(false);
+    assert_eq!(std::fs::metadata(&logs).unwrap().modified().unwrap(), when);
 }
