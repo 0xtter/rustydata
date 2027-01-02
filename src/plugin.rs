@@ -36,12 +36,9 @@
 use crate::engine::lit;
 use yaml_rust2::{Yaml, YamlLoader};
 
-/// Plugins that come with rustydata, loaded only when asked for (by name).
-pub const BUNDLED: &[(&str, &str)] = &[
-    ("decode", include_str!("../plugins/decode.yaml")),
-    ("ioc", include_str!("../plugins/ioc.yaml")),
-    ("logs", include_str!("../plugins/logs.yaml")),
-];
+/// Plugins compiled into rustydata (`bundled/`): general ones, loaded when asked for (or when a
+/// file needs their format). Field-specific ones come from plugin repositories.
+pub const BUNDLED: &[(&str, &str)] = &[("text", include_str!("../bundled/text.yaml"))];
 
 #[derive(Debug, Default)]
 pub struct Plugin {
@@ -49,9 +46,35 @@ pub struct Plugin {
     pub description: String,
     /// DuckDB extensions installed and loaded before the macros (core ones, else community).
     pub extensions: Vec<String>,
+    /// Plugins loaded before this one (their macros are used here).
+    pub requires: Vec<String>,
     pub macros: Vec<Macro>,
     pub commands: Vec<Cmd>,
     pub formats: Vec<Format>,
+    /// Checks run by `rustydata --check-plugin`.
+    pub tests: Vec<Test>,
+}
+
+/// A check of a plugin: `sql` (with `{file}`: a file holding `file`) must give the rows `expect`
+/// (each its values joined by ` | `, NULL for none); `format`: that file (named `file_name`) opens
+/// with this format.
+#[derive(Debug, Default)]
+pub struct Test {
+    pub name: String,
+    pub file: Option<String>,
+    pub file_name: Option<String>,
+    pub sql: Option<String>,
+    pub expect: Vec<String>,
+    pub format: Option<String>,
+}
+
+/// One plugin of a repository's `index.yaml`.
+#[derive(Debug)]
+pub struct Entry {
+    pub name: String,
+    pub description: String,
+    /// Its path in the repository.
+    pub file: String,
 }
 
 #[derive(Debug)]
@@ -188,7 +211,7 @@ pub fn parse(src: &str) -> Result<Plugin, String> {
     if name.is_empty() {
         return Err("a plugin needs a name".into());
     }
-    let mut p = Plugin { name: name.clone(), description: s(&doc, "description"), extensions: list(&doc["extensions"]), ..Default::default() };
+    let mut p = Plugin { name: name.clone(), description: s(&doc, "description"), extensions: list(&doc["extensions"]), requires: list(&doc["requires"]), ..Default::default() };
     if let Some(e) = p.extensions.iter().find(|e| !ident(e)) {
         return Err(format!("{name}: extension name {e:?}: letters, digits and _ only"));
     }
@@ -241,7 +264,163 @@ pub fn parse(src: &str) -> Result<Plugin, String> {
         let detect = text(&f["detect"]).map(|r| regex::Regex::new(&r)).transpose().map_err(|e| format!("{name}: format {fname}: detect: {e}"))?;
         p.formats.push(Format { name: fname, macro_name, files: list(&f["files"]), detect });
     }
+    for t in items("tests")? {
+        let test = Test { name: s(&t, "name"), file: text(&t["file"]), file_name: text(&t["file_name"]), sql: text(&t["sql"]), expect: list(&t["expect"]), format: text(&t["format"]) };
+        if test.sql.is_none() && test.format.is_none() {
+            return Err(format!("{name}: test {:?}: give sql (and expect) or format", test.name));
+        }
+        p.tests.push(test);
+    }
     Ok(p)
+}
+
+/// A repository's `index.yaml`: `plugins:`, each with a name, a file and a description.
+pub fn parse_index(src: &str) -> Result<Vec<Entry>, String> {
+    let docs = YamlLoader::load_from_str(src).map_err(|e| format!("index.yaml: {e}"))?;
+    let doc = docs.into_iter().next().ok_or("index.yaml is empty")?;
+    let Yaml::Array(items) = &doc["plugins"] else { return Err("index.yaml: a list `plugins:` is expected".into()) };
+    items
+        .iter()
+        .map(|e| {
+            let (name, file) = (text(&e["name"]).unwrap_or_default(), text(&e["file"]).unwrap_or_default());
+            if name.is_empty() || file.is_empty() {
+                return Err(format!("index.yaml: {e:?}: each plugin needs a name and a file"));
+            }
+            Ok(Entry { name, file, description: text(&e["description"]).unwrap_or_default() })
+        })
+        .collect()
+}
+
+/// The values of each row of `sql`, joined by ` | ` (NULL for none).
+fn rows(conn: &duckdb::Connection, sql: &str) -> Result<Vec<String>, String> {
+    let q = format!("SELECT COLUMNS(*)::VARCHAR FROM ({sql})");
+    let mut st = conn.prepare(&q).map_err(|e| e.to_string())?;
+    let n = st.column_count();
+    let rows = st.query_map([], |r| (0..n).map(|i| r.get::<_, Option<String>>(i).map(|v| v.unwrap_or_else(|| "NULL".into()))).collect::<Result<Vec<_>, _>>().map(|v| v.join(" | ")));
+    rows.map_err(|e| e.to_string())?.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Creates a plugin's extensions and macros on `conn`, those of the plugins it requires first
+/// (found by `find`).
+pub fn install(conn: &duckdb::Connection, p: &Plugin, find: &dyn Fn(&str) -> Option<Plugin>) -> Result<(), String> {
+    for r in &p.requires {
+        let dep = find(r).ok_or_else(|| format!("{}: requires {r}, not found", p.name))?;
+        install(conn, &dep, find)?;
+    }
+    for x in &p.extensions {
+        conn.execute_batch(&format!("INSTALL {x}; LOAD {x};"))
+            .or_else(|_| conn.execute_batch(&format!("INSTALL {x} FROM community; LOAD {x};")))
+            .map_err(|e| format!("{}: extension {x}: {e}", p.name))?;
+    }
+    for m in &p.macros {
+        conn.execute_batch(&m.sql()).map_err(|e| format!("{}: macro {}: {e}", p.name, m.name))?;
+    }
+    Ok(())
+}
+
+/// Runs a plugin's tests (`rustydata --check-plugin`): the number run, or what failed. Test files
+/// are written in `dir`.
+pub fn check(p: &Plugin, dir: &std::path::Path, find: &dyn Fn(&str) -> Option<Plugin>) -> Result<usize, Vec<String>> {
+    let conn = duckdb::Connection::open_in_memory().map_err(|e| vec![e.to_string()])?;
+    install(&conn, p, find).map_err(|e| vec![e])?;
+    let known = |e: &str| !e.is_empty() && crate::loader::registry().iter().any(|l| l.extensions().contains(&e));
+    let mut failed = vec![];
+    for (i, t) in p.tests.iter().enumerate() {
+        let what = if t.name.is_empty() { format!("{} test {}", p.name, i + 1) } else { format!("{}: {}", p.name, t.name) };
+        let path = dir.join(t.file_name.clone().unwrap_or_else(|| format!("{}-{}.txt", p.name, i + 1)));
+        if let Err(e) = std::fs::write(&path, t.file.as_deref().unwrap_or("")) {
+            failed.push(format!("{what}: {e}"));
+            continue;
+        }
+        let path_s = path.to_string_lossy().into_owned();
+        if let Some(want) = &t.format {
+            // the rules of opening a file: its name, else its first lines
+            let lines: Vec<String> = t.file.as_deref().unwrap_or("").lines().filter(|l| !l.trim().is_empty()).take(20).map(str::to_string).collect();
+            let got = p.formats.iter().find(|f| f.matches(&path_s, known)).or_else(|| p.formats.iter().find(|f| f.detects(&lines))).map(|f| f.name.as_str());
+            // `none`: no format of this plugin takes it
+            if got != Some(want.as_str()).filter(|w| *w != "none") {
+                failed.push(format!("{what}: opens as {}, not {want}", got.unwrap_or("none")));
+            }
+        }
+        if let Some(sql) = &t.sql {
+            match rows(&conn, &sql.replace("{file}", &lit(&path_s))) {
+                Ok(got) if got == t.expect => {}
+                Ok(got) => failed.push(format!("{what}:\n  expected {:?}\n  got      {got:?}", t.expect)),
+                Err(e) => failed.push(format!("{what}: {e}")),
+            }
+        }
+    }
+    if failed.is_empty() { Ok(p.tests.len()) } else { Err(failed) }
+}
+
+/// The official plugin repository, searched when config.yaml gives no `plugin_repos`.
+pub const DEFAULT_REPO: &str = "https://raw.githubusercontent.com/0xtter/rustydata_plugins/main";
+
+/// `rustydata --check-plugin PATH...`: each plugin file, or each plugin of a repository folder
+/// (its index.yaml), parsed and its tests run; a plugin they require is found among them or the
+/// bundled ones. Prints what failed; false if anything did.
+pub fn check_paths(paths: &[String]) -> bool {
+    let mut files: Vec<std::path::PathBuf> = vec![];
+    let mut ok = true;
+    for p in paths {
+        let path = std::path::Path::new(p);
+        if !path.is_dir() {
+            files.push(path.to_path_buf());
+            continue;
+        }
+        match std::fs::read_to_string(path.join("index.yaml")).map_err(|e| format!("{p}/index.yaml: {e}")).and_then(|t| parse_index(&t)) {
+            Ok(index) => {
+                for e in index {
+                    // the index says what the file holds
+                    match std::fs::read_to_string(path.join(&e.file)).map_err(|x| x.to_string()).and_then(|t| parse(&t)) {
+                        Ok(pl) if pl.name != e.name => {
+                            println!("FAIL {}: index.yaml names it {}, the file {}", e.file, e.name, pl.name);
+                            ok = false;
+                        }
+                        Ok(_) => files.push(path.join(&e.file)),
+                        Err(x) => {
+                            println!("FAIL {}: {x}", e.file);
+                            ok = false;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                println!("FAIL {e}");
+                ok = false;
+            }
+        }
+    }
+    let plugins: Vec<(String, Result<Plugin, String>)> = files.iter().map(|f| (f.display().to_string(), std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| parse(&t)))).collect();
+    let find = |n: &str| -> Option<Plugin> {
+        let here = plugins.iter().find(|(_, p)| p.as_ref().is_ok_and(|p| p.name == n)).map(|(f, _)| f.clone());
+        let text = match here {
+            Some(f) => std::fs::read_to_string(f).ok()?,
+            None => BUNDLED.iter().find(|b| b.0 == n)?.1.to_string(),
+        };
+        parse(&text).ok()
+    };
+    let dir = std::env::temp_dir().join(format!("rustydata-check-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    for (f, p) in &plugins {
+        match p {
+            Err(e) => {
+                println!("FAIL {f}: {e}");
+                ok = false;
+            }
+            Ok(p) => match check(p, &dir, &find) {
+                Ok(n) => println!("ok   {} ({f}): {n} tests", p.name),
+                Err(failed) => {
+                    ok = false;
+                    for x in failed {
+                        println!("FAIL {x}");
+                    }
+                }
+            },
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    ok
 }
 
 #[cfg(test)]
@@ -260,16 +439,37 @@ mod tests {
         assert_eq!(p.macros[0].sql(), "CREATE OR REPLACE MACRO twice(x) AS x * 2");
         assert_eq!(p.commands[0].action, Action::Column { expr: "twice({col})".into(), title: Some("{colname}_x2".into()) });
         assert!(p.formats[0].matches("/tmp/A.F", |_| false));
-        let logs = parse(BUNDLED[2].1).unwrap();
+        let logs = parse("name: l\nformats:\n  - name: auth\n    macro: m\n    files: [\"auth.log*\"]\n  - name: ev\n    macro: m\n    files: [\"*.evtx.json*\", \"messages.*\"]\n").unwrap();
         let by = |f: &str| logs.formats.iter().find(|x| x.matches(f, |e| ["csv", "json"].contains(&e))).map(|x| x.name.as_str());
-        assert_eq!((by("auth.log.2.gz"), by("messages.csv"), by("sec.evtx.json"), by("access.log")), (Some("authlog"), None, Some("evtx-json"), Some("access-log")));
+        assert_eq!((by("auth.log.2.gz"), by("messages.csv"), by("sec.evtx.json"), by("messages.1")), (Some("auth"), None, Some("ev"), Some("ev")));
         assert_eq!(fill("{col} = {1}", &vars("\"a\"", "a", "t", None, &["it's".into()])), "\"a\" = 'it''s'");
         assert!(parse("macros: []").is_err());
         assert!(parse("name: t\ncommands:\n  - name: c\n    select: x\n    open: y\n").unwrap_err().contains("one of"));
         assert!(parse("name: t\nmacros:\n  - name: bad-name\n    sql: 1\n").is_err());
-        // the bundled ones parse
+        // the bundled ones parse and pass their tests
+        let dir = std::env::temp_dir().join(format!("rustydata-bundled-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
         for (n, src) in BUNDLED {
-            assert_eq!(&parse(src).unwrap_or_else(|e| panic!("{n}: {e}")).name, n);
+            let p = parse(src).unwrap_or_else(|e| panic!("{n}: {e}"));
+            assert_eq!(&p.name, n);
+            assert!(check(&p, &dir, &|_| None).is_ok_and(|k| k > 0), "{:?}", check(&p, &dir, &|_| None));
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tests_and_index() {
+        let p = parse("name: t\nrequires: [base]\nformats:\n  - name: f\n    macro: twice\n    detect: '^x='\ntests:\n  - name: ok\n    sql: SELECT twice(2), NULL\n    expect: [\"4 | NULL\"]\n  - name: wrong\n    sql: SELECT twice(1)\n    expect: [\"3\"]\n  - name: detected\n    file: \"x=1\\nx=2\\n\"\n    format: f\n").unwrap();
+        let base = |n: &str| (n == "base").then(|| parse("name: base\nmacros:\n  - name: twice\n    args: [v]\n    sql: v * 2\n").unwrap());
+        let dir = std::env::temp_dir().join(format!("rustydata-check-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let failed = check(&p, &dir, &base).unwrap_err();
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert!(failed[0].starts_with("t: wrong") && failed[0].contains("[\"2\"]"), "{failed:?}");
+        assert!(check(&p, &dir, &|_| None).unwrap_err()[0].contains("requires base"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let idx = parse_index("plugins:\n  - name: logs\n    file: plugins/logs.yaml\n    description: log parsers\n").unwrap();
+        assert_eq!((idx[0].name.as_str(), idx[0].file.as_str()), ("logs", "plugins/logs.yaml"));
+        assert!(parse_index("plugins: x").is_err() && parse_index("plugins:\n  - name: a\n").is_err());
     }
 }

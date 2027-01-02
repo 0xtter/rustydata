@@ -30,16 +30,19 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   series expression) so `Enter` can open its rows. While a graph is shown, `App::key` sends keys
   to it first: `+ - Enter s` at App level, the rest to `Graph::key` (returns false: q/Esc close).
   Series colors: `COLORS` in graph.rs, gray beyond.
-- Plugins (`src/plugin.rs`: the YAML format, `BUNDLED` = `plugins/*.yaml` compiled in;
-  `src/app/plugins.rs`: loading, commands, formats, plus categories `b` and time zone `zT`). Field-
-  specific features (decoding, IOCs, log parsers) go in a plugin as DuckDB macros, not in Rust,
-  and on an existing extension's functions when one has them (`extensions: [netquack]`: IPs,
-  domains, URLs) rather than hand-written regexes.
+- Plugins (`src/plugin.rs`: the YAML format, tests and `check` (`--check-plugin`), repository
+  `index.yaml`; `BUNDLED` = `bundled/*.yaml` compiled in, general ones only; `src/app/plugins.rs`:
+  loading (plugins folder, bundled, file/URL, cache, repositories), commands, formats, plus
+  categories `b` and time zone `zT`). Field-specific features (log parsers, decoding, IOCs) live in
+  the plugins repository (`../rustydata_plugins`, the default `plugin_repos`; `rustydata
+  --check-plugin .` there runs their tests), not in this one; they use an existing extension's
+  functions when one has them (`extensions: [netquack]`) rather than hand-written regexes.
+  Downloads go through DuckDB (`read_text`, httpfs): no HTTP crate.
   Macros are created with `run_statement` (both connections, kept in `setup` for `.sql` replays).
   Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
-  contain `: `; every bundled format has a sample in `src/tests/plugins.rs`. Opening a file tries the
+  contain `: `; every plugin carries `tests:` (samples of its formats). Opening a file tries the
   plugin formats first (`plugin_format`: -f, file names, then `detect` on its first lines), those
-  of bundled plugins not loaded yet included; the first match wins, so precise formats go first.
+  of bundled and downloaded plugins not loaded yet included; the first match wins, so precise formats go first.
 - Sessions: `App::backup` (files.rs) writes every data sheet's script (`setup` + `sql_lines`) to
   `backup_dir/<time>_<pid>/` after each event of `run`, when they changed; `restore_session`
   (zR, --restore) replays them with `open_script`. Anything a sheet depends on must be in its

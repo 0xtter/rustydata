@@ -12,6 +12,8 @@
 //! plugins: [decode, logs] # loaded at start: bundled ones by name, files, or NAME.yaml in
 //!                        # ~/.config/rustydata/plugins/
 //! timezone: Europe/Paris  # times with a zone are shown in it (like zT)
+//! plugin_repos:           # where zL lists plugins from (URLs or folders with an index.yaml);
+//!   - https://raw.githubusercontent.com/0xtter/rustydata_plugins/main   # the default
 //! ```
 //!
 //! Options given on the command line win. Mistakes are reported at start, the rest still applies.
@@ -28,6 +30,8 @@ pub struct Config {
     pub keys: Vec<(String, String)>,
     pub plugins: Vec<String>,
     pub timezone: Option<String>,
+    /// None: the default repository.
+    pub plugin_repos: Option<Vec<String>>,
 }
 
 /// Parses the file's text; the errors are about what could not be used.
@@ -63,6 +67,7 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             "extensions" => cfg.extensions = strings(v, "extensions", &mut errors),
             "sql" => cfg.sql = strings(v, "sql", &mut errors),
             "plugins" => cfg.plugins = strings(v, "plugins", &mut errors),
+            "plugin_repos" => cfg.plugin_repos = Some(strings(v, "plugin_repos", &mut errors)),
             "timezone" => match scalar(v) {
                 Some(z) => cfg.timezone = Some(z),
                 None => errors.push("timezone: a name such as UTC or Europe/Paris".into()),
@@ -79,7 +84,7 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Yaml::Null => {}
                 _ => errors.push("keys: `key: command` lines are expected".into()),
             },
-            other => errors.push(format!("unknown setting {other} (known: ascii, mouse, extensions, sql, keys, plugins, timezone)")),
+            other => errors.push(format!("unknown setting {other} (known: ascii, mouse, extensions, sql, keys, plugins, plugin_repos, timezone)")),
         }
     }
     (cfg, errors)
@@ -113,6 +118,8 @@ mod tests {
         assert_eq!(parse("keys: [").1.len(), 1);
         assert_eq!(parse("extensions: netquack").0.extensions, ["netquack"]);
         let (c, e) = parse("plugins: [logs, ~/p.yaml]\ntimezone: Europe/Paris\n");
+        assert_eq!(parse("plugin_repos: [https://x.org/p, ~/mine]\n").0.plugin_repos, Some(vec!["https://x.org/p".to_string(), "~/mine".into()]));
+        assert_eq!(parse("plugin_repos: []\n").0.plugin_repos, Some(vec![]));
         assert_eq!((c.plugins, c.timezone.as_deref(), e.len()), (vec!["logs".to_string(), "~/p.yaml".into()], Some("Europe/Paris"), 0));
     }
 }

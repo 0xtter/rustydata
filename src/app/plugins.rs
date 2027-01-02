@@ -28,6 +28,9 @@ pub(super) fn category_color(categories: &[String], name: &str) -> Color {
     CATEGORY_COLORS[i % CATEGORY_COLORS.len()]
 }
 
+/// A plugin in the zL list: name, description, where it is, (repository, file) to download it from.
+type Listed = (String, String, String, Option<(String, String)>);
+
 /// `~/x` as a path in the home folder.
 fn home_path(p: &str) -> String {
     match (p.strip_prefix("~/"), std::env::var("HOME")) {
@@ -37,23 +40,49 @@ fn home_path(p: &str) -> String {
 }
 
 impl<B: Backend> App<B> {
-    /// Loads a plugin: a bundled one by name, a YAML file, or `NAME.yaml` in the plugins folder.
-    /// Loaded again, it replaces its old version.
+    /// Loads a plugin, the first found: `NAME.yaml` in the plugins folder, a bundled one, a file or
+    /// URL, one downloaded before (the cache), else the first repository listing it (downloaded
+    /// and cached). Loaded again, it replaces its old version.
     pub fn load_plugin(&mut self, spec: &str) -> Res<()> {
-        let spec = spec.trim();
-        let text = match plugin::BUNDLED.iter().find(|b| b.0 == spec) {
-            Some((_, text)) => text.to_string(),
-            None => {
-                let file = std::path::PathBuf::from(home_path(spec));
-                let named = self.plugin_dir.as_ref().map(|d| d.join(format!("{spec}.yaml")));
-                let path = [Some(file), named].into_iter().flatten().find(|p| p.is_file()).ok_or_else(|| {
-                    let bundled: Vec<&str> = plugin::BUNDLED.iter().map(|b| b.0).collect();
-                    format!("no plugin {spec}: give a file, or one of {}", bundled.join(", "))
-                })?;
-                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
+        let text = self.plugin_text(spec.trim())?;
+        self.load_plugin_text(&text)
+    }
+
+    fn plugin_text(&mut self, spec: &str) -> Res<String> {
+        if let Some(p) = self.plugin_dir.as_ref().map(|d| d.join(format!("{spec}.yaml"))).filter(|p| p.is_file()) {
+            return std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
+        }
+        if let Some((_, text)) = plugin::BUNDLED.iter().find(|b| b.0 == spec) {
+            return Ok(text.to_string());
+        }
+        if spec.contains('/') || spec.ends_with(".yaml") {
+            return self.fetch(spec);
+        }
+        if let Some(p) = self.cached(spec) {
+            return std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
+        }
+        let mut errors = vec![];
+        for repo in self.plugin_repos.clone() {
+            match self.repo_index(&repo) {
+                Ok(list) => {
+                    if let Some(e) = list.into_iter().find(|e| e.name == spec) {
+                        return self.download(&repo, &e.file);
+                    }
+                }
+                Err(e) => errors.push(e),
             }
-        };
-        let p = plugin::parse(&text)?;
+        }
+        let bundled: Vec<&str> = plugin::BUNDLED.iter().map(|b| b.0).collect();
+        Err(format!("no plugin {spec}: not bundled ({}), not in the repositories{}", bundled.join(", "), if errors.is_empty() { String::new() } else { format!(" ({})", errors.join("; ")) }))
+    }
+
+    fn load_plugin_text(&mut self, text: &str) -> Res<()> {
+        let p = plugin::parse(text)?;
+        for r in &p.requires {
+            if !self.plugins.iter().any(|x| &x.name == r) {
+                self.load_plugin(r).map_err(|e| format!("plugin {} requires {r}: {e}", p.name))?;
+            }
+        }
         for x in &p.extensions {
             self.load_ext(x, None).map_err(|e| format!("plugin {} needs the DuckDB extension {x}: {e}", p.name))?;
         }
@@ -79,32 +108,105 @@ impl<B: Backend> App<B> {
         Ok(())
     }
 
-    /// zL: a bundled plugin, one of the plugins folder, or a file.
-    pub(super) fn load_plugin_form(&mut self) -> Res<()> {
-        let mut specs: Vec<(String, String)> = plugin::BUNDLED
-            .iter()
-            .map(|(n, text)| (n.to_string(), plugin::parse(text).map(|p| p.description).unwrap_or_default()))
-            .collect();
-        if let Some(dir) = &self.plugin_dir {
-            let mut files: Vec<String> = std::fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter_map(|e| e.file_name().to_str()?.strip_suffix(".yaml").map(str::to_string))
-                .collect();
-            files.sort();
-            specs.extend(files.into_iter().map(|f| (f, format!("{}", dir.display()))));
+    /// A file's or a URL's text (DuckDB's read_text: https, s3... through httpfs).
+    fn fetch(&mut self, at: &str) -> Res<String> {
+        if !at.contains("://") {
+            let p = home_path(at);
+            return std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"));
         }
-        let loaded = |n: &str| if self.plugins.iter().any(|p| p.name == n) { " (loaded)" } else { "" };
-        let width = specs.iter().map(|s| s.0.len()).max().unwrap_or(0);
-        let mut items: Vec<String> = specs.iter().map(|(n, d)| format!("{n:<width$}  {d}{}", loaded(n))).collect();
-        items.push("a plugin file...".into());
-        let i = self.pick("load plugin: ", &items).ok_or(CANCELLED)?;
-        let spec = match specs.get(i) {
-            Some(s) => s.0.clone(),
-            None => self.ask("plugin file: ", "")?,
-        };
-        self.load_plugin(&spec)
+        let sql = format!("SELECT content FROM read_text({})", lit(at));
+        self.bg(&format!("downloading {at}"), move |c| c.query_row(&sql, [], |r| r.get(0))).map_err(|e| format!("{at}: {e}"))
+    }
+
+    /// A repository's plugins, from its `index.yaml`.
+    fn repo_index(&mut self, repo: &str) -> Res<Vec<plugin::Entry>> {
+        let text = self.fetch(&format!("{}/index.yaml", repo.trim_end_matches('/')))?;
+        plugin::parse_index(&text).map_err(|e| format!("{repo}: {e}"))
+    }
+
+    /// A plugin of a repository, downloaded and kept in the cache (to load it offline, and to
+    /// know its formats when a file needs one).
+    fn download(&mut self, repo: &str, file: &str) -> Res<String> {
+        let text = self.fetch(&format!("{}/{file}", repo.trim_end_matches('/')))?;
+        let p = plugin::parse(&text)?;
+        if let Some(dir) = &self.plugin_cache {
+            let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(format!("{}.yaml", p.name)), &text));
+        }
+        Ok(text)
+    }
+
+    fn cached(&self, name: &str) -> Option<std::path::PathBuf> {
+        self.plugin_cache.as_ref().map(|d| d.join(format!("{name}.yaml"))).filter(|p| p.is_file())
+    }
+
+    /// The plugins downloaded before (the cache).
+    fn cached_plugins(&self) -> Vec<plugin::Plugin> {
+        let Some(dir) = &self.plugin_cache else { return vec![] };
+        let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "yaml")).collect();
+        files.sort();
+        files.iter().filter_map(|f| plugin::parse(&std::fs::read_to_string(f).ok()?).ok()).collect()
+    }
+
+    /// Plugins not loaded whose formats a file may need: the bundled ones and those downloaded.
+    fn known_plugins(&self) -> Vec<plugin::Plugin> {
+        let loaded = |n: &str| self.plugins.iter().any(|p| p.name == n);
+        let mut found: Vec<plugin::Plugin> = plugin::BUNDLED.iter().filter_map(|b| plugin::parse(b.1).ok()).collect();
+        found.extend(self.cached_plugins());
+        found.retain(|p| !loaded(&p.name));
+        found
+    }
+
+    /// zL: the plugins of the plugins folder, the bundled ones, those of the repositories (and the
+    /// ones downloaded before, when a repository cannot be reached), or a file or URL.
+    pub(super) fn load_plugin_form(&mut self) -> Res<()> {
+        let mut found: Vec<Listed> = vec![];
+        if let Some(dir) = self.plugin_dir.clone() {
+            let mut files: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "yaml")).collect();
+            files.sort();
+            for f in files {
+                let desc = std::fs::read_to_string(&f).ok().and_then(|t| plugin::parse(&t).ok()).map(|p| p.description).unwrap_or_default();
+                let name = f.file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+                found.push((name, desc, "your plugins folder".into(), None));
+            }
+        }
+        for (n, text) in plugin::BUNDLED {
+            found.push((n.to_string(), plugin::parse(text).map(|p| p.description).unwrap_or_default(), "bundled".into(), None));
+        }
+        let mut unreachable = vec![];
+        for repo in self.plugin_repos.clone() {
+            match self.repo_index(&repo) {
+                Ok(list) => {
+                    let short = repo.trim_start_matches("https://").trim_start_matches("raw.githubusercontent.com/").trim_end_matches('/').to_string();
+                    found.extend(list.into_iter().map(|e| (e.name, e.description, short.clone(), Some((repo.clone(), e.file)))));
+                }
+                Err(e) => unreachable.push(e),
+            }
+        }
+        // offline: the plugins downloaded before
+        for p in self.cached_plugins() {
+            if !found.iter().any(|f| f.0 == p.name) {
+                found.push((p.name, p.description, "downloaded before".into(), None));
+            }
+        }
+        let loaded = |n: &str| if self.plugins.iter().any(|p| p.name == n) { "  (loaded)" } else { "" };
+        let width = found.iter().map(|s| s.0.len()).max().unwrap_or(0);
+        let mut items: Vec<String> = found.iter().map(|(n, d, w, _)| format!("{n:<width$}  {d}  [{w}]{}", loaded(n))).collect();
+        items.push("a plugin file or URL...".into());
+        // in the list: the status line is under the prompt
+        items.extend(unreachable.iter().map(|e| format!("(repository not reached: {e})")));
+        let i = self.pick("load plugin (a repository's is downloaded again): ", &items).ok_or(CANCELLED)?;
+        match found.get(i).cloned() {
+            Some((_, _, _, Some((repo, file)))) => {
+                let text = self.download(&repo, &file)?;
+                self.load_plugin_text(&text)
+            }
+            Some((name, ..)) => self.load_plugin(&name),
+            None if i == found.len() => {
+                let at = self.ask("plugin file or URL: ", "")?;
+                self.load_plugin(&at)
+            }
+            None => Err(format!("repository not reached: {}", unreachable[i - found.len() - 1])),
+        }
     }
 
     /// The plugin command on these keys (built-in keys come first).
@@ -163,11 +265,11 @@ impl<B: Backend> App<B> {
 
     /// The plugin format a file opens with: the one named `filetype` (-f); else the first whose
     /// file names match; else the first that `detect`s most of its first lines. The formats of the
-    /// bundled plugins count too: one that is not loaded yet is loaded for it. Some((SQL relation,
+    /// bundled and downloaded plugins count too: one that is not loaded yet is loaded for it. Some((SQL relation,
     /// format, plugin)).
     pub(super) fn plugin_format(&mut self, path: &str, filetype: Option<&str>) -> Res<Option<(String, String, String)>> {
-        let bundled: Vec<plugin::Plugin> = plugin::BUNDLED.iter().filter(|b| !self.plugins.iter().any(|p| p.name == b.0)).filter_map(|b| plugin::parse(b.1).ok()).collect();
-        let all: Vec<(&plugin::Plugin, &plugin::Format)> = self.plugins.iter().chain(&bundled).flat_map(|p| p.formats.iter().map(move |f| (p, f))).collect();
+        let others = self.known_plugins();
+        let all: Vec<(&plugin::Plugin, &plugin::Format)> = self.plugins.iter().chain(&others).flat_map(|p| p.formats.iter().map(move |f| (p, f))).collect();
         let known = |e: &str| !e.is_empty() && loader::registry().iter().any(|l| l.extensions().contains(&e));
         let found = match filetype {
             Some(ft) => all.iter().find(|(_, f)| f.name == ft),
@@ -228,7 +330,10 @@ impl<B: Backend> App<B> {
     /// O: the file under the cursor of a directory sheet (or the selected ones, or a path) opened
     /// with a format picked from the built-in readers and the plugins' formats.
     pub(super) fn open_as_form(&mut self) -> Res<()> {
-        let plugin: Vec<(String, String)> = self.plugins.iter().flat_map(|p| p.formats.iter().map(move |f| (format!("{}  (plugin {})", f.name, p.name), f.macro_name.clone()))).collect();
+        // (label, macro, plugin): loaded plugins first, then bundled and downloaded ones
+        let others = self.known_plugins();
+        let plugin: Vec<(String, String, String)> =
+            self.plugins.iter().chain(&others).flat_map(|p| p.formats.iter().map(move |f| (format!("{}  (plugin {})", f.name, p.name), f.macro_name.clone(), p.name.clone()))).collect();
         let builtin: Vec<&str> = loader::registry().iter().map(|l| l.name()).collect();
         let mut items: Vec<String> = plugin.iter().map(|p| p.0.clone()).collect();
         items.extend(builtin.iter().map(|b| format!("{b}  (built in)")));
@@ -236,8 +341,11 @@ impl<B: Backend> App<B> {
             items.push("more formats: load a plugin (zL), e.g. logs".into());
         }
         let i = self.pick("open as: ", &items).ok_or(CANCELLED)?;
-        if let Some((_, m)) = plugin.get(i) {
-            return self.open_as(&m.clone());
+        if let Some((_, m, p)) = plugin.get(i).cloned() {
+            if !self.plugins.iter().any(|x| x.name == p) {
+                self.load_plugin(&p)?;
+            }
+            return self.open_as(&m);
         }
         let Some(name) = builtin.get(i - plugin.len()).map(|b| b.to_string()) else { return self.load_plugin_form() };
         let files = self.files_to_open(&name)?;

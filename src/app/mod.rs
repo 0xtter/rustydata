@@ -109,6 +109,10 @@ pub struct App<B: Backend> {
     pub(crate) plugins: Vec<crate::plugin::Plugin>,
     /// Where plugins are looked for by name (`NAME.yaml`), besides the bundled ones.
     pub plugin_dir: Option<std::path::PathBuf>,
+    /// Plugin repositories (URLs or folders with an index.yaml), in the order they are searched.
+    pub plugin_repos: Vec<String>,
+    /// Where plugins downloaded from repositories are kept.
+    pub plugin_cache: Option<std::path::PathBuf>,
     /// Categories of rows (b), in the order they were first seen: their colors.
     pub(crate) categories: Vec<String>,
     /// Where sessions are kept (a folder of .sql scripts each, rewritten after every change).
@@ -166,6 +170,8 @@ impl<B: Backend> App<B> {
             re_opts: Default::default(),
             plugins: vec![],
             plugin_dir: None,
+            plugin_repos: vec![],
+            plugin_cache: None,
             categories: vec![],
             backup_dir: None,
             session: None,

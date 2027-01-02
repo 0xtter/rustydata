@@ -199,70 +199,30 @@ Its functions can then be used in `=` columns, `z|` conditions and `X` queries.
 
 ## Plugins
 
-rustydata is a viewer: what a field needs on top (decoding, indicators, log parsers...) comes as
-plugins. A plugin is a YAML file of DuckDB macros (functions and table functions), commands that use
-them, and file formats. Three come with rustydata, loaded only when asked for:
+rustydata is a general viewer: what a field needs on top (log parsers, decoding, indicators...)
+comes as plugins, YAML files of DuckDB macros (functions and table functions), commands that use
+them, and file formats. They come from plugin repositories, like DuckDB's extensions: the default
+one is [rustydata_plugins](https://github.com/0xtter/rustydata_plugins) (`logs`: syslog, auth.log,
+journal, auditd, access logs, Windows events and firewall, iptables, pfSense, FortiGate; `ioc`:
+indicators on netquack; `decode`: base64, PowerShell `-enc`, hex, URL, entropy). Its README
+lists them and explains how to write one.
 
-- **decode**: base64 (`b64_text`), PowerShell `-EncodedCommand` (`powershell_enc`, UTF-16), hex,
-  URL decoding, `key=value` pairs to JSON (`kv_json`, then `(` expands it), Shannon `entropy`.
-- **ioc**, on DuckDB's [netquack](https://duckdb.org/community_extensions/extensions/netquack)
-  extension (installed with the plugin): extract IPv4 and IPv6 addresses, domains (known top-level
-  domains only), URLs (also defanged `hxxp`, `[.]`), MD5/SHA-1/SHA-256 hashes, emails (each a list
-  column, `zM` makes rows); the type of an IP (public, private, cgnat...) and the registrable domain
-  of a URL; select the rows matching an IOC list (a text file, one per line, `#` comments; equal to,
-  or containing, one of them), private or public IPs, an IPv4 or IPv6 range. netquack's own
-  functions (`ip_type`, `extract_domain`, `get_tranco_rank`...) are then in the function palette.
-- **logs**: file formats. `Enter` (or `rustydata file`) opens a log with its parser by itself: by
-  the file's name (`auth.log.2.gz`, `access.log`, `pfirewall.log`...), else by its first lines (a
-  syslog, access log or Windows event export with any name); the plugin loads itself for it. Also
-  or `-f NAME`, or `O` (a list of formats for the file under the cursor of a directory, or the
-  selected files; also File > open as) or Ext > Plugins > logs > open as: `syslog`, `authlog` (sshd, sudo, PAM: event, user,
-  source IP), `journal` (`journalctl -o json`), `auditd`, `access-log` (Apache/nginx), `evtx-json`
-  (Windows event logs as JSON lines from `evtx_dump -o jsonl`: event id, user, IP, logon type,
-  process, command line), `pfirewall` (Windows Firewall), `iptables` (ufw), `filterlog` (pfSense),
-  `kv-log` (FortiGate and other `key=value` logs), `lines` (any text, one row per line). Each is a
-  table macro too: `X` then `FROM read_authlog('/var/log/auth.log*')`.
-
-Load one with `zL` (a list of the bundled ones and of `~/.config/rustydata/plugins/*.yaml`, or a
-file), `-p NAME` on the command line, or `plugins: [logs, ioc]` in config.yaml. Its commands are in
-the command palette (`Space`) and in Ext > Plugins; its functions in the function palette
-(`Shift+Space`) and in any expression (`=`, `z|`, `X`). Saved `.sql` sessions create the macros again.
-
-Writing one (`~/.config/rustydata/plugins/mine.yaml`, then `zL` or `plugins: [mine]`):
-
-```yaml
-name: mine
-description: what it is for
-extensions: [netquack]           # DuckDB extensions it needs (core, else community), loaded first
-macros:                          # CREATE OR REPLACE MACRO name(args) AS sql (or AS TABLE table)
-  - name: shout
-    args: [s]
-    sql: upper(s) || '!'
-    help: shown in the function palette
-  - name: read_mylog
-    args: [path]
-    table: SELECT * FROM read_csv(path, delim = '|', header = false)
-commands:                        # one action each: column, select, open or run
-  - name: shout-col
-    key: zK                      # optional; keys of built-in commands are left out
-    help: add a column with this column shouted
-    column: shout({col})         # a new column, named by title
-    title: "{colname}_shout"
-  - name: select-value
-    ask: ["value: "]             # answers: {1}, {2}... (as SQL strings)
-    select: "{col} = {1}"        # select the rows where it holds
-  - name: same-value
-    open: "SELECT * FROM {table} WHERE {col} = {value}"   # a query, as a new sheet
-formats:
-  - name: mylog
-    macro: read_mylog            # a table macro called with the path
-    files: ["*.mylog", "mylog.*"]
-    detect: '^\d{4}-\d{2}-\d{2}\|'          # or: a regex at least half of its first lines match
-```
-
-In commands, `{col}` is the cursor column (as SQL), `{colname}` its name, `{table}` the sheet,
-`{value}` the cursor cell. A file whose extension a built-in reader knows (csv, json...) opens with a
-format only when the pattern names that extension (`*.evtx.json`).
+- **Load**: `zL` lists the plugins of every repository, the bundled ones and yours
+  (`~/.config/rustydata/plugins/*.yaml`); `Enter` downloads and loads one (loading it again
+  updates it), "a plugin file or URL..." any other. Also `-p NAME` on the command line, or
+  `plugins: [logs, ioc]` in config.yaml (loaded at every start).
+- **Use**: its commands are in the command palette (`Space`) and Ext > Plugins; its functions in
+  the function palette (`Shift+Space`) and any expression (`=`, `z|`, `X`); its formats open files
+  by themselves (`Enter` on `auth.log`, or on a file whose first lines look like one), or with `O`.
+  Saved and kept `.sql` sessions create the macros again.
+- **Offline**: downloaded plugins are kept in `~/.cache/rustydata/plugins/`; they load without
+  the network, and their formats still open files by themselves.
+- **Repositories**: `plugin_repos:` in config.yaml, searched in order; a repository is a URL or a
+  folder holding an `index.yaml` (the plugins' names, files and descriptions).
+- **Bundled**: `text` is compiled in (`bundled/`): the `lines` format (any text file, one row per
+  line, `O` > lines) and `key=value` pairs to JSON (`parse-key-values`, then `(` expands them).
+- **Check**: `rustydata --check-plugin FILE...` (or a repository folder) parses plugins and runs
+  the tests written in them.
 
 ## Configuration
 
@@ -278,7 +238,9 @@ sql:                    # statements run at start, after init.sql
 keys:                   # your keys: key: command name (^H lists the names)
   "^F": search-all
   gx: function-palette
-plugins: [logs, ioc]     # loaded at start (-p): bundled ones, files, or NAME.yaml in ~/.config/rustydata/plugins/
+plugins: [logs, ioc]     # loaded at start (-p): from your plugins folder, bundled, or a repository
+plugin_repos:            # plugin repositories (URLs or folders with an index.yaml), in order
+  - https://raw.githubusercontent.com/0xtter/rustydata_plugins/main   # the default
 timezone: Europe/Paris  # times with a zone are shown in it (--timezone, zT)
 ```
 
@@ -350,7 +312,8 @@ flowchart LR
   it returns the SQL DuckDB should read (a format DuckDB cannot read can create a table itself and return its name).
 - `src/engine.rs`: sheet tables, columns as SQL expressions, row fetching.
 - `src/svg.rs`: a screen as an SVG image (graphs saved with `s`, the README screenshots).
-- `src/plugin.rs`: plugin files (YAML: macros, commands, formats); `plugins/`: the bundled ones.
+- `src/plugin.rs`: plugin files (YAML: macros, commands, formats, tests), repository indexes,
+  `--check-plugin`; `bundled/`: the plugins compiled in.
 - `src/app/`: the terminal app, one file per topic:
   - `mod.rs`: the `App` state, main loop, key handling
   - `commands.rs`: the command table (keys, name, help, works on a view or not); `menu.rs`: the menu
@@ -366,7 +329,8 @@ flowchart LR
     pivot, melt, join, unfurl, functions
   - `sql.rs`: `X` and extensions; `sqlparse.rs`: column names in user SQL (DuckDB's parser);
     `files.rs`: open, save, directories, `.sql` scripts; `clipboard.rs`; `theme.rs`: colors and glyphs
-  - `plugins.rs`: loading plugins, their commands and formats; categories of rows; the time zone
+  - `plugins.rs`: loading plugins (repositories, cache), their commands and formats; categories of
+    rows; the time zone
 - `src/tests/`: end-to-end tests driving the app with keystrokes in a headless terminal, by topic.
 
 ## Tests

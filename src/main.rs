@@ -37,9 +37,11 @@ options:
                         such as ATTACH or SET runs before the files and queries
   -x, --extension NAME  install and load a DuckDB extension, core or community
                         (repeatable), e.g. -x netquack
-  -p, --plugin NAME     load a plugin (repeatable): decode, ioc, logs (bundled), a YAML file,
-                        or NAME.yaml in ~/.config/rustydata/plugins/; `-p logs` opens syslog,
-                        auth.log, access logs... by their names (or -f syslog)
+  -p, --plugin NAME     load a plugin (repeatable): NAME.yaml in ~/.config/rustydata/plugins/,
+                        a bundled one (text), a YAML file or URL, or one of the plugin
+                        repositories (plugin_repos in config.yaml; zL lists them), e.g. -p logs
+      --check-plugin PATH...  check plugin files or repository folders (index.yaml): they
+                        parse, and their tests pass
       --timezone ZONE   show times with a zone in ZONE (UTC, Europe/Paris...)
       --restore         reopen the sheets of the last session (every session is kept as .sql
                         scripts in ~/.local/state/rustydata/sessions/; zR picks an older one)
@@ -47,7 +49,7 @@ options:
 
 At start, ~/.config/rustydata/init.sql (or $XDG_CONFIG_HOME/rustydata/init.sql) is run
 if it exists: put LOAD, SET or ATTACH statements there. ~/.config/rustydata/config.yaml sets ascii, mouse,
-extensions, sql (statements to run at start), keys (key: command name), plugins and timezone, e.g.
+extensions, sql (statements to run at start), keys (key: command name), plugins, plugin_repos and timezone, e.g.
   keys:
     \"^F\": search-all
 
@@ -87,6 +89,10 @@ fn main() {
             "-p" | "--plugin" => plugins.push(val(&a)),
             "--timezone" => timezone = Some(val(&a)),
             "--restore" => restore_last = true,
+            "--check-plugin" => {
+                let paths: Vec<String> = args.by_ref().collect();
+                std::process::exit(if plugin::check_paths(&paths) { 0 } else { 1 });
+            }
             "-q" | "--query" => sources.push(Source::Sql(val(&a))),
             f if f.starts_with('-') && f != "-" => fail(&format!("unknown option {f}")),
             f => sources.push(Source::File(f.to_string())),
@@ -176,6 +182,11 @@ fn main() {
     }
     // plugins before the files: their formats open them
     app.plugin_dir = config_dir.as_ref().map(|c| c.join("rustydata/plugins"));
+    app.plugin_repos = cfg.plugin_repos.clone().unwrap_or_else(|| vec![plugin::DEFAULT_REPO.to_string()]);
+    app.plugin_cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache")))
+        .map(|c| c.join("rustydata/plugins"));
     for p in cfg.plugins.iter().chain(&plugins) {
         if let Err(e) = app.load_plugin(p) {
             errors.push(format!("plugin {p}: {e}"));
