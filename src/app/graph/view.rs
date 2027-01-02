@@ -132,7 +132,8 @@ impl Graph {
         let inner = ratatui::widgets::Block::bordered().inner(area);
         let names = self.series.iter().map(|s| s.chars().count()).max().unwrap_or(4) as u16;
         // the panel when there is room; without it, the series go in the title
-        let pw = if inner.width >= 50 { (names + 16).clamp(26, inner.width * 2 / 5) } else { 0 };
+        // the room left wins over the wish (a narrow terminal)
+        let pw = if inner.width >= 50 { (names + 16).max(26).min(inner.width * 2 / 5) } else { 0 };
         let chart = Rect { width: inner.width - pw, ..inner };
         let panel = Rect { x: chart.right(), width: pw, ..inner };
         let mut head = vec![Span::raw(format!(" {} ", self.title))];

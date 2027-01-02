@@ -447,16 +447,27 @@ fn interval_charts_over_a_date() {
     // overlaid bars: each from 0, so the axis goes to the largest value (2), not the total (3)
     t.keys(&["q", "z.", "intervals drawn", "Enter", "overlaid", "Enter", "plot", "Enter"]);
     assert!(t.screen().contains("1.5"), "{}", t.screen());
-    // a numeric column: its sum per interval (by the other keys: none), its mean as lines
+    // a few integers (codes: HTTP status, event id...): one color each, like text
     t.keys(&["q", "z.", "intervals drawn", "Enter", "auto", "Enter", "plot", "Enter", "q"]);
     t.goto("ms");
     t.keys(&["z.", "chart", "Enter", "intervals", "Enter", "plot", "Enter"]);
+    let (series, groups, _) = intervals(&t);
+    assert_eq!((series, groups[0].1.iter().sum::<f64>()), (v(&["10", "20", "(other)"]), 3.0), "2 series shown, set above");
+    // a numeric column summed when asked (by the other keys: none), its mean as lines
+    t.keys(&["q", "z.", "interval value", "Enter", "sum", "Enter", "plot", "Enter"]);
     let (series, groups, _) = intervals(&t);
     assert_eq!((series[0].as_str(), groups[0].1[0]), ("sum ms", 60.0));
     t.keys(&["q", "z.", "interval value", "Enter", "mean", "Enter", "plot", "Enter"]);
     let (_, groups, _) = intervals(&t);
     assert_eq!(groups[0].1[0], 20.0);
     assert!(groups[1].1[0].is_nan(), "no row: no mean");
+    // count distinct, of any column: 2 types the first day
+    t.keys(&["q", "z.", "interval value", "Enter", "count distinct", "Enter", "plot", "Enter", "q"]);
+    t.goto("type");
+    t.keys(&["."]);
+    let (series, groups, _) = intervals(&t);
+    assert_eq!((series[0].as_str(), groups[0].1[0]), ("distinct type", 2.0), "{}", t.app.status);
+    t.keys(&["q", "z.", "interval value", "Enter", "auto", "Enter", "plot", "Enter"]);
     // too many intervals
     t.keys(&["q", "z.", "interval", "Enter", "^u", "1 second", "Enter", "plot", "Enter"]);
     assert!(t.app.status.contains("more than 1000 intervals"), "{}", t.app.status);
@@ -596,4 +607,18 @@ fn interval_series_picked_and_half_lines() {
     assert!(t.app.graph.as_ref().is_some_and(|g| g.sel.is_none()));
     t.keys(&["Esc"]);
     assert!(t.app.graph.is_none());
+}
+
+#[test]
+fn small_terminals_do_not_crash() {
+    // a graph's panel, lists and menus, down to a few columns and lines
+    for (w, h) in [(63, 20), (55, 12), (40, 10), (25, 6), (12, 4)] {
+        let mut t = T::sized("small", w, h);
+        let p = t.file("e.csv", "day,type\n2024-01-01,a\n2024-01-02,b\n");
+        t.app.open(&p).unwrap();
+        t.goto("day");
+        t.keys(&["!", "l", "."]);
+        t.keys(&["q", "z."]);
+        t.keys(&["F10", "Down"]);
+    }
 }

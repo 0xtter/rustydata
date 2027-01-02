@@ -66,7 +66,8 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   lines, so a line can hold two series.
 - **Over time** (interval charts): `.` on a date column shows the rows per interval (per hour, day,
   week... chosen to fit the width). With a date key (`!`), `.` on a text column splits each interval by
-  its values, one color each (the most frequent ones, the rest as `(other)`); on a numeric column it
+  its values, one color each (the most frequent ones, the rest as `(other)`); so does a column of a
+  few integers (20 values at most: HTTP status, event id, port...); on another numeric column it
   shows its sum per interval (split by the other keys). A grid, a tick under each labeled interval,
   and a line with the highlighted date at the cursor show where each date is. `+` and `-` zoom: the
   next shorter or longer round interval (1 hour, 6 hours, 1 day, 7 days, 1 month..., or 1, 2, 5 times
@@ -75,7 +76,8 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Graph settings**: `z.` shows them in a list first: chart (auto, distribution, bars, points,
   intervals), bins, bars shown and their order (value or label), series shown, points per series,
   dots or lines; for interval charts, the interval (`auto`, or `1 hour`, `day`, `7 days`, `month`...
-  for a date, a number for a number), the value (count, sum, mean, min, max, median of the cursor
+  for a date, a number for a number), the value (count: the rows, the cursor column giving the colors; count distinct: the
+  different values of the cursor column, of any type; sum, mean, min, max, median of the cursor
   column), drawn as stacked bars, overlaid bars (each series from 0, the smaller in front), 100% bars
   (each series' share) or lines (one color per series; the default for mean, min...), and
   cumulative (each interval adds up the ones before). They stay for `.` and `g.` until rustydata quits.

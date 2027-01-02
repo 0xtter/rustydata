@@ -24,7 +24,7 @@ fn choices(name: &str) -> &'static [&'static str] {
         "header row" => &["auto", "true", "false"],
         "join type" => &["inner", "outer", "full", "append"],
         "chart" => &["auto", "distribution", "bars", "points", "intervals"],
-        "interval value" => &["auto", "count", "sum", "mean", "min", "max", "median"],
+        "interval value" => &["auto", "count", "count distinct", "sum", "mean", "min", "max", "median"],
         "intervals drawn as" => &["auto", "stacked bars", "overlaid bars", "100% bars", "lines"],
         "points drawn as" => &["dots", "lines"],
         "bars sorted by" => &["value", "label"],

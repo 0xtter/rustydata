@@ -40,15 +40,22 @@ impl<B: Backend> App<B> {
         };
         let y = match (agg, value) {
             ("count", _) => "count(*)".to_string(),
+            ("count distinct", Some(_)) => "count(DISTINCT y)".to_string(),
             (a, Some(_)) => agg_sql(a, "y").ok_or_else(|| format!("interval value: {a} is not an aggregator"))?,
-            (a, None) => return Err(format!("interval value {a}: put the cursor on a numeric column")),
+            (a, None) => return Err(format!("interval value {a}: put the cursor on a column to count or add up")),
         };
         let what = match value {
+            Some(v) if agg == "count distinct" => format!("distinct {}", v.name),
             Some(v) if agg != "count" => format!("{agg} {}", v.name),
             _ => "rows".to_string(),
         };
         let additive = matches!(agg, "count" | "sum");
-        let ye = value.map_or("NULL".to_string(), |v| format!("CAST({} AS DOUBLE)", v.expr()));
+        // distinct values of any type; the other aggregates on numbers
+        let ye = match value {
+            Some(v) if agg == "count distinct" => v.expr(),
+            Some(v) => format!("CAST({} AS DOUBLE)", v.expr()),
+            None => "NULL".to_string(),
+        };
         // no split: one series, named after the value
         let s = if split.is_empty() { lit(&what) } else { cat_expr(split) };
         let interval = match o.interval.clone() {

@@ -419,7 +419,7 @@ impl<B: Backend> App<B> {
             let n = p.items.len().min(20).min(status_y.saturating_sub(3) as usize);
             // room for the title and a "↑ N more" after it
             let widest = p.items.iter().map(|i| clean(i, g).width()).max().unwrap_or(0).max(p.title.width() + 14);
-            let inner = (widest + 2).clamp(30, w.saturating_sub(2) as usize);
+            let inner = (widest + 2).max(30).min(w.saturating_sub(2) as usize);
             let top = status_y.saturating_sub(n.max(1) as u16 + 2);
             ops.push((0, top, format!("{tl}{}{tr}", g.hline.repeat(inner)), border));
             ops.push((2, top, fit(&format!(" {} ", p.title), inner.saturating_sub(2), g), theme::label()));
@@ -497,7 +497,7 @@ impl<B: Backend> App<B> {
             let mut by = 1u16;
             for (d, b) in boxes.iter().enumerate() {
                 // as many rows as fit between the menu bar and the status line, moving up if needed
-                let need = b.rows.len().clamp(1, h.saturating_sub(4) as usize) as u16;
+                let need = b.rows.len().min(h.saturating_sub(4) as usize).max(1) as u16;
                 if by + need + 2 > status_y {
                     by = status_y.saturating_sub(need + 2).max(1);
                 }

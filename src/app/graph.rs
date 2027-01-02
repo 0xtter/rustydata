@@ -229,6 +229,13 @@ impl<B: Backend> App<B> {
         self.plot(false)
     }
 
+    /// Whether a column holds codes rather than amounts: at most 20 distinct values (in the first
+    /// 100,000 rows: quick on big tables).
+    fn few_values(&self, c: &Column, t: &str) -> bool {
+        let sql = format!("SELECT count(DISTINCT v) <= 20 FROM (SELECT {} AS v FROM {t} LIMIT 100000)", c.expr());
+        self.db.conn.query_row(&sql, [], |r| r.get(0)).unwrap_or(false)
+    }
+
     pub(super) fn plot(&mut self, all: bool) -> Res<()> {
         let s = self.sh();
         let vis: Vec<Column> = s.vis().iter().map(|&i| s.cols[i].clone()).collect();
@@ -266,10 +273,16 @@ impl<B: Backend> App<B> {
                 // x: the cursor column when it is a date (or a number key), else the first such key
                 let x = if is_date(&cur) || (cur.key && cur.kind().numeric()) { cur.clone() } else { x.ok_or("intervals need a date column, or a number or date key column (! on it)")? };
                 let others: Vec<Column> = keys.iter().filter(|c| c.name != x.name).cloned().collect();
-                // the cursor column is the x, the value (a number) or the colors (other values)
+                // the cursor column is the x, the value (summed, averaged, counted distinct...) or the
+                // colors: text, and numbers that are codes (a few integers: HTTP status, event id)
+                let as_value = match self.graph_opts.value.as_str() {
+                    "count" => false,
+                    "auto" => cur.kind().numeric() && !(cur.kind() == Kind::Int && self.few_values(&cur, &t)),
+                    _ => true,
+                };
                 let (split, value) = if cur.name == x.name {
                     (others, None)
-                } else if cur.kind().numeric() {
+                } else if as_value {
                     (others, Some(cur.clone()))
                 } else {
                     (vec![cur.clone()], None)
