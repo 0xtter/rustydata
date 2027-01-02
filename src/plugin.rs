@@ -28,6 +28,7 @@
 //!     macro: read_syslog
 //!     files: ["syslog*", "auth.log*", "messages*"]   # file names it opens by itself
 //!     detect: '^\w{3} +\d+ [\d:]{8} '  # or a regex most of its first lines match
+//!     generic: true             # it opens many kinds of files: tried after the other formats
 //! ```
 //!
 //! In commands: `{col}` is the cursor column's SQL expression, `{colname}` its name, `{table}` the
@@ -116,6 +117,8 @@ pub struct Format {
     pub files: Vec<String>,
     /// A regex most of a file's first lines match when it is in this format (any name).
     pub detect: Option<regex::Regex>,
+    /// It opens many kinds of files (syslog, lines): tried after every other format.
+    pub generic: bool,
 }
 
 impl Macro {
@@ -139,6 +142,18 @@ impl Format {
         let ext = crate::loader::extension(&file);
         self.files.iter().map(|p| p.to_lowercase()).any(|p| glob(&p, &file) && (!known(&ext) || p.contains(&format!(".{ext}"))))
     }
+}
+
+/// The format that opens a file: by its name, else by its first lines (`lines`, read only then);
+/// each time the specific formats first, in their order, then the generic ones.
+pub fn choose<'a, T>(items: &'a [T], format: impl Fn(&T) -> &Format, path: &str, lines: impl FnOnce() -> Vec<String>) -> Option<&'a T> {
+    let known = |e: &str| !e.is_empty() && crate::loader::registry().iter().any(|l| l.extensions().contains(&e));
+    let ordered = || items.iter().filter(|i| !format(i).generic).chain(items.iter().filter(|i| format(i).generic));
+    if let Some(i) = ordered().find(|i| format(i).matches(path, known)) {
+        return Some(i);
+    }
+    let lines = lines();
+    ordered().find(|i| format(i).detects(&lines))
 }
 
 /// `*` any text, `?` one character.
@@ -262,7 +277,7 @@ pub fn parse(src: &str) -> Result<Plugin, String> {
             return Err(format!("{name}: a format needs a name and a macro"));
         }
         let detect = text(&f["detect"]).map(|r| regex::Regex::new(&r)).transpose().map_err(|e| format!("{name}: format {fname}: detect: {e}"))?;
-        p.formats.push(Format { name: fname, macro_name, files: list(&f["files"]), detect });
+        p.formats.push(Format { name: fname, macro_name, files: list(&f["files"]), detect, generic: f["generic"].as_bool().unwrap_or(false) });
     }
     for t in items("tests")? {
         let test = Test { name: s(&t, "name"), file: text(&t["file"]), file_name: text(&t["file_name"]), sql: text(&t["sql"]), expect: list(&t["expect"]), format: text(&t["format"]) };
@@ -323,7 +338,6 @@ pub fn install(conn: &duckdb::Connection, p: &Plugin, find: &dyn Fn(&str) -> Opt
 pub fn check(p: &Plugin, dir: &std::path::Path, find: &dyn Fn(&str) -> Option<Plugin>) -> Result<usize, Vec<String>> {
     let conn = duckdb::Connection::open_in_memory().map_err(|e| vec![e.to_string()])?;
     install(&conn, p, find).map_err(|e| vec![e])?;
-    let known = |e: &str| !e.is_empty() && crate::loader::registry().iter().any(|l| l.extensions().contains(&e));
     let mut failed = vec![];
     for (i, t) in p.tests.iter().enumerate() {
         let what = if t.name.is_empty() { format!("{} test {}", p.name, i + 1) } else { format!("{}: {}", p.name, t.name) };
@@ -336,7 +350,7 @@ pub fn check(p: &Plugin, dir: &std::path::Path, find: &dyn Fn(&str) -> Option<Pl
         if let Some(want) = &t.format {
             // the rules of opening a file: its name, else its first lines
             let lines: Vec<String> = t.file.as_deref().unwrap_or("").lines().filter(|l| !l.trim().is_empty()).take(20).map(str::to_string).collect();
-            let got = p.formats.iter().find(|f| f.matches(&path_s, known)).or_else(|| p.formats.iter().find(|f| f.detects(&lines))).map(|f| f.name.as_str());
+            let got = choose(&p.formats, |f| f, &path_s, || lines).map(|f| f.name.as_str());
             // `none`: no format of this plugin takes it
             if got != Some(want.as_str()).filter(|w| *w != "none") {
                 failed.push(format!("{what}: opens as {}, not {want}", got.unwrap_or("none")));
@@ -468,6 +482,10 @@ mod tests {
         assert!(failed[0].starts_with("t: wrong") && failed[0].contains("[\"2\"]"), "{failed:?}");
         assert!(check(&p, &dir, &|_| None).unwrap_err()[0].contains("requires base"));
         let _ = std::fs::remove_dir_all(&dir);
+        // a generic format (listed first) comes after the specific ones, for names and contents
+        let g = parse("name: g\nformats:\n  - name: syslog\n    macro: m\n    generic: true\n    files: [\"*.log\"]\n    detect: '^\\w'\n  - name: ufw\n    macro: m\n    files: [\"ufw.log\"]\n    detect: 'SRC='\n").unwrap();
+        let pick = |path: &str, l: &str| choose(&g.formats, |f| f, path, || vec![l.to_string()]).map(|f| f.name.clone());
+        assert_eq!((pick("ufw.log", ""), pick("a.log", ""), pick("x.out", "k SRC=1"), pick("x.out", "k")), (Some("ufw".into()), Some("syslog".into()), Some("ufw".into()), Some("syslog".into())));
         let idx = parse_index("plugins:\n  - name: logs\n    file: plugins/logs.yaml\n    description: log parsers\n").unwrap();
         assert_eq!((idx[0].name.as_str(), idx[0].file.as_str()), ("logs", "plugins/logs.yaml"));
         assert!(parse_index("plugins: x").is_err() && parse_index("plugins:\n  - name: a\n").is_err());

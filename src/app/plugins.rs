@@ -28,11 +28,6 @@ pub(super) fn category_color(categories: &[String], name: &str) -> Color {
     CATEGORY_COLORS[i % CATEGORY_COLORS.len()]
 }
 
-/// An extension a built-in reader opens (csv, json, parquet...).
-fn known_ext(e: &str) -> bool {
-    !e.is_empty() && loader::registry().iter().any(|l| l.extensions().contains(&e))
-}
-
 /// A plugin in the zL list: name, description, where it is, (repository, file) to download it from.
 type Listed = (String, String, String, Option<(String, String)>);
 
@@ -302,10 +297,7 @@ impl<B: Backend> App<B> {
         let all: Vec<(&plugin::Plugin, &plugin::Format)> = self.plugins.iter().chain(&others).flat_map(|p| p.formats.iter().map(move |f| (p, f))).collect();
         let found = match filetype {
             Some(ft) => all.iter().find(|(_, f)| f.name == ft),
-            None => all.iter().find(|(_, f)| f.matches(path, known_ext)).or_else(|| {
-                let lines = self.first_lines(path);
-                all.iter().find(|(_, f)| f.detects(&lines))
-            }),
+            None => plugin::choose(&all, |(_, f)| f, path, || self.first_lines(path)),
         };
         found.map(|(p, f)| (format!("{}({})", f.macro_name, lit(path)), f.name.clone(), p.name.clone()))
     }
@@ -357,6 +349,10 @@ impl<B: Backend> App<B> {
                                 Err(x) => failed.push(x),
                             }
                         }
+                    }
+                    // a plugin the repository no longer has: out of the cache too
+                    for gone in known.iter().filter(|k| k.1 == repo).flat_map(|k| k.2.split(',')).filter(|n| !n.is_empty() && !got.contains(*n)) {
+                        let _ = std::fs::remove_file(dir.join(format!("{gone}.yaml")));
                     }
                     known.retain(|k| k.1 != repo);
                     known.push((rev, repo.clone(), names.join(",")));

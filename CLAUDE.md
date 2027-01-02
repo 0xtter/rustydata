@@ -47,7 +47,10 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
   contain `: `; every plugin carries `tests:` (samples of its formats). Opening a file tries the
   plugin formats first (`plugin_format`: -f, file names, then `detect` on its first lines), those
-  of bundled and downloaded plugins not loaded yet included; the first match wins, so precise formats go first.
+  of bundled and downloaded plugins not loaded yet included (`plugin::choose`): the specific formats
+  in order, then the `generic: true` ones (syslog), so plugins can split formats freely. Check a
+  repository folder against rustydata's opening rules: `RD_PLUGINS=../rustydata_plugins cargo test
+  --release repo_files -- --ignored`.
 - Sessions: `App::backup` (files.rs) writes every data sheet's script (`setup` + `sql_lines`) to
   `backup_dir/<time>_<pid>/` after each event of `run`, when they changed; `restore_session`
   (zR, --restore) replays them with `open_script`. Anything a sheet depends on must be in its

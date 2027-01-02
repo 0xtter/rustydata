@@ -198,6 +198,13 @@ fn repositories_updated_at_start() {
     std::fs::write(&index, std::fs::read_to_string(&index).unwrap() + "# v2\n").unwrap();
     t.app.update_plugins(false);
     assert!(std::fs::read_to_string(cache.join("keyval.yaml")).unwrap().contains("changed"));
+    // a plugin the repository no longer lists leaves the cache
+    std::fs::write(&index, "plugins: []\n").unwrap();
+    t.app.update_plugins(false);
+    assert!(!cache.join("keyval.yaml").exists());
+    std::fs::write(&index, "plugins:\n  - name: keyval\n    file: plugins/keyval.yaml\n").unwrap();
+    t.app.update_plugins(false);
+    assert!(cache.join("keyval.yaml").is_file(), "listed again: back");
     // a cached plugin deleted comes back, even with the same revision
     std::fs::remove_file(cache.join("keyval.yaml")).unwrap();
     t.app.update_plugins(false);
@@ -233,4 +240,30 @@ fn github_repository_by_its_commit() {
     let when = std::fs::metadata(&logs).unwrap().modified().unwrap();
     t.app.update_plugins(false);
     assert_eq!(std::fs::metadata(&logs).unwrap().modified().unwrap(), when);
+}
+
+/// A plugin repository folder, its files opened the way rustydata opens them (formats of every
+/// plugin in competition): `RD_PLUGINS=../rustydata_plugins cargo test --release repo_files -- --ignored`.
+#[test]
+#[ignore]
+fn repo_files_open_with_the_right_format() {
+    let Ok(repo) = std::env::var("RD_PLUGINS") else { return };
+    let mut t = T::new("repofiles");
+    t.app.plugin_repos = vec![std::fs::canonicalize(repo).unwrap().to_string_lossy().into_owned()];
+    t.app.plugin_cache = Some(t.dir.join("cache"));
+    assert_eq!(t.app.update_plugins(false), Vec::<String>::new());
+    for (name, text, want) in [
+        ("ufw.log", "Mar  1 10:00:00 fw kernel: [1.2] [UFW BLOCK] IN=eth0 OUT= SRC=1.2.3.4 DST=10.0.0.1 PROTO=TCP SPT=1 DPT=22\n", "iptables"),
+        ("k.out", "Mar  1 10:00:00 fw kernel: [1.2] [UFW BLOCK] IN=eth0 OUT= SRC=1.2.3.4 DST=10.0.0.1 PROTO=TCP SPT=1 DPT=22\n", "iptables"),
+        ("d.out", "Mar  1 10:00:00 gw dhcpd[7]: DHCPACK on 10.0.0.5 to aa:bb:cc:dd:ee:ff (x) via eth0\n", "dhcpd"),
+        ("s.out", "Mar  1 10:00:00 h systemd[1]: Started x.\n", "syslog"),
+        ("a.out", "Mar  1 10:00:00 fw01 %ASA-6-302013: Built inbound TCP connection 1 for outside:1.2.3.4/5 (1.2.3.4/5) to inside:10.0.0.5/443 (10.0.0.5/443)\n", "cisco-asa"),
+        ("conn.log", "#separator \\x09\n#fields\tts\tuid\n1709287200.0\tC1\n", "zeek-conn"),
+        ("events.json", "{\"eventVersion\":\"1.08\",\"eventTime\":\"2024-03-01T10:00:00Z\",\"eventSource\":\"iam.amazonaws.com\",\"eventName\":\"CreateUser\"}\n", "cloudtrail"),
+        ("audit.log", "type=USER_LOGIN msg=audit(1709287200.123:456): pid=1\n", "auditd"),
+    ] {
+        let f = t.file(name, text);
+        t.app.open(&f).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(t.app.status.starts_with(&format!("read as {want} ")), "{name}: {}", t.app.status);
+    }
 }

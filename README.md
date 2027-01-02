@@ -202,10 +202,12 @@ Its functions can then be used in `=` columns, `z|` conditions and `X` queries.
 rustydata is a general viewer: what a field needs on top (log parsers, decoding, indicators...)
 comes as plugins, YAML files of DuckDB macros (functions and table functions), commands that use
 them, and file formats. They come from plugin repositories, like DuckDB's extensions: the default
-one is [rustydata_plugins](https://github.com/0xtter/rustydata_plugins) (`logs`: syslog, auth.log,
-journal, auditd, access logs, Windows events and firewall, iptables, pfSense, FortiGate; `ioc`:
-indicators on netquack; `decode`: base64, PowerShell `-enc`, hex, URL, entropy). Its README
-lists them and explains how to write one.
+one is [rustydata_plugins](https://github.com/0xtter/rustydata_plugins): log parsers (`logs`, or
+`logs-linux`, `logs-windows`, `logs-web`, `logs-network`, `logs-cloud`: syslog, auth.log, journal,
+auditd, DHCP, BIND, access logs, Windows events and firewall, iptables, pfSense, Cisco ASA,
+FortiGate, passive DNS, Zeek, CloudTrail, VPC Flow Logs, GCP and Kubernetes audit, Microsoft 365
+audit), `ioc` (indicators on netquack), `decode` (base64, PowerShell `-enc`, hex, URL, entropy). Its
+README lists them and explains how to write one.
 
 - **Load**: `zL` lists the plugins of every repository, the bundled ones and yours
   (`~/.config/rustydata/plugins/*.yaml`); `Enter` downloads and loads one (loading it again
