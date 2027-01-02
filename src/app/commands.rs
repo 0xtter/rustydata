@@ -117,7 +117,7 @@ pub const COMMANDS: &[Command] = &[
     any("zEnter", "dive-copy", "open this cell (JSON, struct, list) as a sheet; on a frequency bin or database table: a copy, not a view"),
     any("gEnter", "dive-selected", "on a frequency sheet: open the rows of all selected bins"),
     any("F", "freq-col", "frequency table of this column"),
-    any(".", "plot", "graph this column against the key columns (!): no key: its distribution; a date: rows over time; a number or date key: points (other keys: one series per value), rows per interval by value for a text column; only text keys: bars"),
+    any(".", "plot", "graph this column against the key columns (!): no key: its distribution; a date: rows over time; a number or date key: points (other keys: one series per value), rows per interval by value for a text column; only text keys: bars. In the graph: Enter opens the rows of a bar, Tab picks a series, +/- zoom, s saves it as SVG"),
     any("g.", "plot-all", "graph every visible numeric column against the key columns"),
     any("z.", "plot-opts", "graph settings in a list (chart type, bins, bars, series, lines; interval, value, stacked, 100% or lines, cumulative), kept for . and g., then the graph"),
     any("gF", "freq-keys", "frequency table of the key columns"),

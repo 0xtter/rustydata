@@ -140,7 +140,7 @@ pub(super) fn history_key(label: &str) -> Option<&'static str> {
         "condition"
     } else if l.contains("regex") {
         "regex"
-    } else if starts("open: ") || starts("save to: ") {
+    } else if starts("open: ") || starts("save to: ") || starts("save graph to: ") {
         "path"
     } else if starts("reader options") {
         "reader options"

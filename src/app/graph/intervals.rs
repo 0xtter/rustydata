@@ -59,30 +59,37 @@ impl<B: Backend> App<B> {
         let day = |ts: &str| format!("CASE WHEN bool_and({ts} = date_trunc('day', {ts})) OVER () THEN strftime({ts}, '%Y-%m-%d') ELSE strftime({ts}, '%Y-%m-%d %H:%M') END");
         let num = |a: &str| format!("CASE WHEN {a} = round({a}) THEN CAST(CAST({a} AS BIGINT) AS VARCHAR) ELSE CAST(round({a}, 2) AS VARCHAR) END");
         // d: each row's interval k, series s and value y; b: every interval k and its label
-        let (d, b) = if is_date(x) {
+        // kx: the interval of a row, also the condition of an interval's rows (Enter)
+        let (d, b, kx, kt) = if is_date(x) {
             // "day" is "1 day"
             let iv = if interval.starts_with(|ch: char| ch.is_ascii_alphabetic()) { format!("1 {interval}") } else { interval.clone() };
             let iv = format!("CAST({} AS INTERVAL)", lit(&iv));
+            let kx = format!("time_bucket({iv}, CAST({e} AS TIMESTAMP))");
             (
-                format!("d AS (SELECT time_bucket({iv}, CAST({e} AS TIMESTAMP)) AS k, {s} AS s, {ye} AS y FROM {t} WHERE {e} IS NOT NULL)"),
+                format!("d AS (SELECT {kx} AS k, {s} AS s, {ye} AS y FROM {t} WHERE {e} IS NOT NULL)"),
                 format!("b AS (SELECT k, {} AS label FROM (SELECT unnest(range(lo, least(hi, lo + {MAX} * {iv}) + {iv}, {iv})) AS k FROM (SELECT min(k) AS lo, max(k) AS hi FROM d)))", day("k")),
+                kx,
+                "TIMESTAMP",
             )
         } else {
             let w: f64 = interval.trim().parse().ok().filter(|w: &f64| *w > 0.0).ok_or_else(|| format!("interval: a number above 0 for {}, not {interval:?}", x.name))?;
+            let kx = format!("CAST(floor({v} / {w}) AS BIGINT)");
             (
-                format!("d AS (SELECT CAST(floor({v} / {w}) AS BIGINT) AS k, {s} AS s, {ye} AS y FROM {t} WHERE {e} IS NOT NULL)"),
+                format!("d AS (SELECT {kx} AS k, {s} AS s, {ye} AS y FROM {t} WHERE {e} IS NOT NULL)"),
                 format!("b AS (SELECT k, {} AS label FROM (SELECT unnest(range(lo, least(hi, lo + {MAX}) + 1)) AS k FROM (SELECT min(k) AS lo, max(k) AS hi FROM d)))", num(&format!("k * {w}"))),
+                kx,
+                "BIGINT",
             )
         };
         let sql = format!(
             "WITH {d}, {b}, top AS (SELECT s FROM d GROUP BY s ORDER BY count(*) DESC, s LIMIT {series}), \
              n AS (SELECT k, CASE WHEN s IN (SELECT s FROM top) THEN s ELSE {other} END AS s, {y} AS n FROM d GROUP BY ALL) \
-             SELECT label, n.s, CAST(n.n AS DOUBLE), (SELECT count(*) FROM b) > {MAX} FROM b LEFT JOIN n USING (k) ORDER BY b.k, n.s",
+             SELECT label, n.s, CAST(n.n AS DOUBLE), (SELECT count(*) FROM b) > {MAX}, CAST(b.k AS VARCHAR) FROM b LEFT JOIN n USING (k) ORDER BY b.k, n.s",
             series = o.series,
             other = lit(OTHER),
         );
-        type Row = (String, Option<String>, Option<f64>, bool);
-        let rows: Vec<Row> = self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())?;
+        type Row = (String, Option<String>, Option<f64>, bool, String);
+        let rows: Vec<Row> = self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect())?;
         if rows.is_empty() {
             return Err(format!("{} has no values", x.name));
         }
@@ -91,7 +98,7 @@ impl<B: Backend> App<B> {
         }
         // series by total, the largest first, "(other)" last
         let mut series: Vec<(String, f64)> = vec![];
-        for (_, s, n, _) in &rows {
+        for (_, s, n, _, _) in &rows {
             if let Some(s) = s {
                 let n = n.unwrap_or(0.0);
                 match series.iter_mut().find(|e| &e.0 == s) {
@@ -104,9 +111,11 @@ impl<B: Backend> App<B> {
         let series: Vec<String> = series.into_iter().map(|e| e.0).collect();
         let none = if additive { 0.0 } else { f64::NAN };
         let mut groups: Vec<(String, Vec<f64>)> = vec![];
-        for (label, s, n, _) in rows {
+        let mut conds = vec![];
+        for (label, s, n, _, k) in rows {
             if groups.last().is_none_or(|g| g.0 != label) {
                 groups.push((label, vec![none; series.len()]));
+                conds.push(format!("{kx} = CAST({} AS {kt})", lit(&k)));
             }
             if let Some(i) = s.and_then(|s| series.iter().position(|e| *e == s)) {
                 groups.last_mut().unwrap().1[i] = n.unwrap_or(none);
@@ -135,7 +144,8 @@ impl<B: Backend> App<B> {
         let by = if split.is_empty() { String::new() } else { format!(", by {}", split.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" ")) };
         let cumulative = if o.cumulative { "cumulative " } else { "" };
         let title = format!("{cumulative}{what} per {interval} of {}{by}", x.name);
-        Ok(Graph { what, additive, ranges: true, interval: Some(interval), ..Graph::new(title, series, groups, Body::Columns(draw)) })
+        let drill = Some((conds, (!split.is_empty()).then_some(s)));
+        Ok(Graph { what, additive, ranges: true, interval: Some(interval), drill, ..Graph::new(title, series, groups, Body::Columns(draw)) })
     }
 
     /// `+` / `-` on an interval chart: the next shorter / longer round interval, drawn again with

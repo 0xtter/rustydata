@@ -22,6 +22,14 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   display format), `fetch` / `fetch_tolerant` (one rowid range per screen).
 - `src/app/`: one file per topic (see README "Code"). `mod.rs` holds `App`; child modules add
   `impl App` blocks and reach each other's items through `use super::*` (`pub(super)` items).
+- `src/svg.rs`: a terminal buffer as an SVG image (graphs saved with `s`, README screenshots).
+- Graphs (`src/app/graph.rs`: settings `GraphOpts`, chart choice in `plot`, the queries;
+  `graph/view.rs`: the `Graph` every chart is, with its shared frame, side panel, cursor keys and
+  series pick; `graph/intervals.rs`: charts over time, zoom). A chart is a `Graph` with a `Body`
+  (`Columns`, `Rows`, `Points`); set `drill` (the SQL condition of each group's rows, and the
+  series expression) so `Enter` can open its rows. While a graph is shown, `App::key` sends keys
+  to it first: `+ - Enter s` at App level, the rest to `Graph::key` (returns false: q/Esc close).
+  Series colors: `COLORS` in graph.rs, gray beyond.
 
 Invariants that everything relies on:
 
@@ -48,9 +56,18 @@ Invariants that everything relies on:
 4. A prompt asks with `ask(label, init)`: give the label a kind in `history::history_key` (or use
    `ask_value` for a cell value, whose label names a column).
    Several settings: a list with `options_form` (`options.rs`), values to pick from in `choices`.
-5. A test in `src/tests/<topic>.rs` driving keys with `T::keys` (`"Enter"`, `"^x"`, `"M-x"`, `"S-Left"`
-   are keys; other tokens are typed). A command that fails before its prompt leaves the typed
-   text to run as commands: send only its key in that case.
+5. A test in `src/tests/<topic>.rs` driving keys with `T::keys` (`"Enter"`, `"^x"`, `"M-x"`, `"S-Left"`,
+   `"Home"`, `"PgDn"`, `"S-Tab"`... are keys; other tokens are typed). A command that fails before its
+   prompt leaves the typed text to run as commands: send only its key in that case. When the keys
+   run out an open prompt is cancelled: `t.last_screen` is the screen just before (menus, lists,
+   prompts); `t.screen()` / `t.buffer()` the screen after. `T::sized` for another terminal size.
+
+## Screenshots
+
+- `cargo test --release readme_screenshots -- --ignored` redraws `docs/screenshots/*.svg` (scenes in
+  `src/tests/shots.rs`, on generated orders) and writes that sample as `orders.csv` at the root
+  (git-ignored). Run it after a visible change, look at the images (`magick x.svg x.png`), commit
+  them with the change. A new feature worth showing gets a scene and a README table cell.
 
 ## Conventions
 
@@ -62,4 +79,6 @@ Invariants that everything relies on:
   `Co-Authored-By` line or any AI attribution. No mention of other tools in code, docs or commits.
 - Releases: bump `version` in Cargo.toml (semver), build (updates Cargo.lock), commit
   `vX.Y.Z: summary`, annotated tag `vX.Y.Z`, `git push origin master --tags` (remote is SSH).
+- Never commit the big sample files at the root (`employees_*`, `orders.csv`): stage with
+  `git add -A src README.md docs` (plus `CLAUDE.md`, `Cargo.*`, `.gitignore` when changed).
 - License: MIT.

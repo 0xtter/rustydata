@@ -177,6 +177,51 @@ fn top(sql: &str, o: &GraphOpts) -> String {
 
 impl<B: Backend> App<B> {
     /// `z.`: the graph settings in a list, then the graph of the cursor column.
+    /// Enter on a graph: the rows of the cursor's bar or interval (and of the picked series) as a
+    /// new sheet; closing it comes back to the graph.
+    pub(crate) fn graph_rows(&mut self) -> Res<()> {
+        let Some(g) = &self.graph else { return Ok(()) };
+        let Some((conds, split)) = &g.drill else { return Err("Enter opens the rows of a bar or an interval: not on points".into()) };
+        let (mut cond, mut what) = (conds[g.cur].clone(), g.groups[g.cur].0.clone());
+        if let (Some(i), Some(e)) = (g.sel, split) {
+            let name = &g.series[i];
+            let shown: Vec<String> = g.series.iter().filter(|s| *s != OTHER).map(|s| lit(s)).collect();
+            if name != OTHER {
+                cond += &format!(" AND {e} = {}", lit(name));
+            } else if !shown.is_empty() {
+                cond += &format!(" AND {e} NOT IN ({})", shown.join(", "));
+            }
+            what += &format!(" {name}");
+        }
+        let s = self.sh();
+        let name = format!("{}_{}", s.name, what.replace(' ', "_"));
+        let (cols, history, src) = (s.cols.clone(), s.history.clone(), s.table.clone());
+        let select = format!("{} WHERE {cond}{}", copy_select(&src.name), src.order());
+        let graph = self.graph.take();
+        if let Err(e) = self.push_new("filtering", name, select, SheetKind::Data { source: None }, &cols, history) {
+            self.graph = graph;
+            return Err(e);
+        }
+        self.graph_under = graph.map(|g| (self.sh().id, g));
+        self.msg(format!("{} rows of {what}: q comes back to the graph", self.sh().nrows));
+        Ok(())
+    }
+
+    /// `s` on a graph: the graph as an SVG image, as drawn at the terminal's size.
+    pub(crate) fn save_graph(&mut self) -> Res<()> {
+        let path = self.ask("save graph to: ", "graph.svg")?;
+        let size = self.term.size().map_err(|e| e.to_string())?;
+        let area = Rect::new(0, 0, size.width, size.height.saturating_sub(1));
+        let ascii = self.glyphs.hline == crate::app::ASCII.hline;
+        let Some(g) = &self.graph else { return Ok(()) };
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(area.width, area.height)).map_err(|e| e.to_string())?;
+        term.draw(|f| g.render(f, area, ascii)).map_err(|e| e.to_string())?;
+        let svg = crate::svg::svg(term.backend().buffer(), &g.title);
+        std::fs::write(&path, svg).map_err(|e| format!("{path}: {e}"))?;
+        self.msg(format!("saved {path}"));
+        Ok(())
+    }
+
     pub(super) fn plot_form(&mut self) -> Res<()> {
         let mut fields = self.graph_opts.fields();
         self.options_form("graph settings: ", "plot", &mut fields, |_| {}, "")?;
@@ -249,7 +294,9 @@ impl<B: Backend> App<B> {
     fn distribution(&mut self, c: &Column, t: &str) -> Res<Graph> {
         let title = format!("{}: distribution", c.name);
         let o = self.graph_opts.clone();
-        let rows: Vec<(String, f64)> = if c.kind().numeric() || is_date(c) {
+        let (v, e) = (number(c), c.expr());
+        // each row: label, count, and the condition of its rows (Enter)
+        let rows: Vec<(String, f64, String)> = if c.kind().numeric() || is_date(c) {
             // as many bins as lines to show them; integers on a short range: one bin per value
             let fit = o.bins.unwrap_or_else(|| (self.height as usize).saturating_sub(4).clamp(5, BINS));
             let int = c.kind() == Kind::Int;
@@ -260,21 +307,30 @@ impl<B: Backend> App<B> {
                  b AS (SELECT lo, CASE WHEN {int} AND span + 1 <= {fit} THEN 1 ELSE span / {fit} END AS w, \
                          CASE WHEN {int} AND span + 1 <= {fit} THEN CAST(span + 1 AS INTEGER) ELSE {fit} END AS nb FROM r0), \
                  h AS (SELECT coalesce(least(CAST(floor((v - lo) / nullif(w, 0)) AS INTEGER), nb - 1), 0) AS bin, count(*) AS n FROM d, b GROUP BY 1) \
-                 SELECT {label}, CAST(coalesce(h.n, 0) AS DOUBLE) FROM b CROSS JOIN range({fit}) r(i) LEFT JOIN h ON h.bin = r.i \
+                 SELECT {label}, CAST(coalesce(h.n, 0) AS DOUBLE), CAST(b.lo AS DOUBLE), CAST(b.w AS DOUBLE), b.nb, i FROM b CROSS JOIN range({fit}) r(i) LEFT JOIN h ON h.bin = r.i \
                  WHERE b.lo IS NOT NULL AND i < nb ORDER BY i",
-                v = number(c),
-                e = c.expr(),
             );
-            self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())?
+            type Bin = (String, f64, f64, f64, i64, i64);
+            let bins: Vec<Bin> = self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect())?;
+            // the bin of a row, as the query puts it (lo and w written in full)
+            let bin = |lo: f64, w: f64, nb: i64| format!("coalesce(least(CAST(floor(({v} - {lo:?}) / nullif({w:?}, 0)) AS INTEGER), {nb} - 1), 0)");
+            bins.into_iter().map(|(l, n, lo, w, nb, i)| (l, n, format!("{e} IS NOT NULL AND {} = {i}", bin(lo, w, nb)))).collect()
         } else {
             let sql = top(&format!("SELECT coalesce(CAST({} AS VARCHAR), 'null'), CAST(count(*) AS DOUBLE) FROM {t} GROUP BY 1", c.expr()), &o);
-            self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())?
+            let vals: Vec<(String, f64)> = self.bg("plotting", move |c| c.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())?;
+            vals.into_iter()
+                .map(|(l, n)| {
+                    let cond = format!("coalesce(CAST({e} AS VARCHAR), 'null') = {}", lit(&l));
+                    (l, n, cond)
+                })
+                .collect()
         };
         if rows.is_empty() {
             return Err(format!("{} has no values", c.name));
         }
-        let groups = rows.into_iter().map(|(l, n)| (l, vec![n])).collect();
-        Ok(Graph { ranges: c.kind().numeric() || is_date(c), ..Graph::new(title, vec!["rows".into()], groups, Body::Rows) })
+        let conds = rows.iter().map(|r| r.2.clone()).collect();
+        let groups = rows.into_iter().map(|(l, n, _)| (l, vec![n])).collect();
+        Ok(Graph { ranges: c.kind().numeric() || is_date(c), drill: Some((conds, None)), ..Graph::new(title, vec!["rows".into()], groups, Body::Rows) })
     }
 
     fn points(&mut self, x: &Column, ys: &[Column], cat: &str, t: &str) -> Res<Graph> {
@@ -362,7 +418,8 @@ impl<B: Backend> App<B> {
         let names: Vec<&str> = cats.iter().map(|c| c.name.as_str()).collect();
         let series: Vec<String> = aggs.into_iter().map(|a| a.0).collect();
         let title = format!("{} by {}", series.join(", "), names.join(", "));
+        let conds = rows.iter().map(|r| format!("{cat} = {}", lit(&r.0))).collect();
         let additive = series.iter().all(|s| s.starts_with("sum ") || s.starts_with("count "));
-        Ok(Graph { what: series.join(", "), additive, ..Graph::new(title, series, rows, Body::Rows) })
+        Ok(Graph { what: series.join(", "), additive, drill: Some((conds, None)), ..Graph::new(title, series, rows, Body::Rows) })
     }
 }

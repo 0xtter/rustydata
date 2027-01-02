@@ -31,6 +31,9 @@ pub struct Graph {
     pub sel: Option<usize>,
     /// An interval chart's interval, which + and - change.
     pub interval: Option<String>,
+    /// For Enter: the SQL condition of each group's rows, and the expression whose values are the
+    /// series (None: the series are not values of the rows, like sum and mean).
+    pub drill: Option<(Vec<String>, Option<String>)>,
 }
 
 pub enum Body {
@@ -78,7 +81,7 @@ pub(super) const CURSOR: Style = Style::new().fg(Color::Black).bg(Color::Yellow)
 
 impl Graph {
     pub(super) fn new(title: String, series: Vec<String>, groups: Vec<(String, Vec<f64>)>, body: Body) -> Graph {
-        Graph { title, series, groups, body, what: "rows".into(), additive: true, ranges: false, cur: 0, scroll: 0, sel: None, interval: None }
+        Graph { title, series, groups, body, what: "rows".into(), additive: true, ranges: false, cur: 0, scroll: 0, sel: None, interval: None, drill: None }
     }
 
     /// What the cursor moves over, for the panel and the keys line.
@@ -156,7 +159,10 @@ impl Graph {
         if self.series.len() > 1 {
             keys += if self.sel.is_some() { "  Tab series  Esc all" } else { "  Tab series" };
         }
-        keys += "  q close ";
+        if self.drill.is_some() {
+            keys += "  Enter rows";
+        }
+        keys += "  s save  q close ";
         let block = ratatui::widgets::Block::bordered().title(Line::from(head)).title_bottom(keys);
         f.render_widget(block, area);
         if chart.width < 10 || chart.height < 4 {

@@ -302,7 +302,7 @@
 <text x="14.0" y="539.5" fill="#c8ccd4" textLength="697.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│2025-12-29                2026-02-16    2026-03-30    2026-05-18        2026-06-29</text>
 <text x="711.2" y="539.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="719.6" y="539.5" fill="#c8ccd4" textLength="218.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">                         │</text>
-<text x="14.0" y="557.5" fill="#c8ccd4" textLength="924.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">└ ←/→ interval  +/- zoom  Tab series  q close ───────────────────────────────────────────────────────────────┘</text>
+<text x="14.0" y="557.5" fill="#c8ccd4" textLength="924.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">└ ←/→ interval  +/- zoom  Tab series  Enter rows  s save  q close ───────────────────────────────────────────┘</text>
 <rect x="14.0" y="562.0" width="67.8" height="18.6" fill="#61afef"/>
 <rect x="845.6" y="562.0" width="93.0" height="18.6" fill="#5c6370"/>
 <text x="14.0" y="575.5" fill="#181a1f" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> orders </text>

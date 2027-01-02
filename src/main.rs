@@ -2,6 +2,7 @@ mod app;
 mod config;
 mod engine;
 mod loader;
+mod svg;
 #[cfg(test)]
 mod tests;
 

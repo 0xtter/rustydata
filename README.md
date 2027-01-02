@@ -59,7 +59,9 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
   the values under the cursor (the bar, bin or interval: its label, where it ends, the total, each
   series' value and share). The arrows (`h`/`j`/`k`/`l`, `Home`/`End`) move the cursor, `PgUp`/`PgDn`
   scroll the panel when the series do not fit, `Tab`/`Shift-Tab` pick one series (in its color, the
-  others in gray; `Esc` shows them all again), `q` or `Esc` closes the graph. Eleven series get
+  others in gray; `Esc` shows them all again), `Enter` opens the rows of the bar or interval under
+  the cursor (of the picked series only, if one is picked) as a new sheet, and closing it (`q`) comes
+  back to the graph; `s` saves the graph as an SVG image; `q` or `Esc` closes the graph. Eleven series get
   their own color, the ones beyond are gray (pick one to see it). Stacked bars are drawn in half
   lines, so a line can hold two series.
 - **Over time** (interval charts): `.` on a date column shows the rows per interval (per hour, day,
@@ -265,6 +267,7 @@ flowchart LR
 - `src/loader.rs`: the `Loader` trait and the built-in loaders. A new format is one `Loader` impl in `registry()`;
   it returns the SQL DuckDB should read (a format DuckDB cannot read can create a table itself and return its name).
 - `src/engine.rs`: sheet tables, columns as SQL expressions, row fetching.
+- `src/svg.rs`: a screen as an SVG image (graphs saved with `s`, the README screenshots).
 - `src/app/`: the terminal app, one file per topic:
   - `mod.rs`: the `App` state, main loop, key handling
   - `commands.rs`: the command table (keys, name, help, works on a view or not); `menu.rs`: the menu

@@ -97,6 +97,9 @@ pub struct App<B: Backend> {
     pub user_keys: Vec<(String, &'static str)>,
     /// A graph shown over the sheet (`.`), until q or Esc.
     pub(crate) graph: Option<graph::Graph>,
+    /// The graph a sheet of its rows was opened from (Enter): (that sheet's id, the graph), shown
+    /// again when the sheet is closed.
+    graph_under: Option<(u64, graph::Graph)>,
     /// Graph settings (`z.`), kept for the session.
     pub(crate) graph_opts: graph::GraphOpts,
     /// How every regex command matches (`z/`), kept for the session.
@@ -147,6 +150,7 @@ impl<B: Backend> App<B> {
             prompt_popup: None,
             geo: Geo::default(),
             graph: None,
+            graph_under: None,
             graph_opts: Default::default(),
             re_opts: Default::default(),
             user_keys: vec![],
@@ -188,9 +192,16 @@ impl<B: Backend> App<B> {
 
     pub fn key(&mut self, key: &str) {
         if let Some(g) = &mut self.graph {
-            if matches!(key, "+" | "-") {
-                if let Err(e) = self.zoom(key == "+") {
-                    self.error(e);
+            if matches!(key, "+" | "-" | "Enter" | "s") {
+                let r = match key {
+                    "Enter" => self.graph_rows(),
+                    "s" => self.save_graph(),
+                    _ => self.zoom(key == "+"),
+                };
+                match r {
+                    Err(e) if e == CANCELLED => self.msg(CANCELLED),
+                    Err(e) => self.error(e),
+                    Ok(()) => {}
                 }
             } else if !g.key(key) && matches!(key, "q" | "Esc" | "^C") {
                 self.graph = None;

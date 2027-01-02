@@ -480,6 +480,80 @@ fn interval_legend_scrolls() {
 }
 
 #[test]
+fn graph_rows_and_save() {
+    let mut t = T::with_csv("graphrows");
+    // Enter on a bar: its rows as a sheet (as many as a count says); q: back to the graph
+    let check = |t: &mut T, moves: &[&str]| {
+        t.keys(moves);
+        let g = t.app.graph.as_ref().unwrap_or_else(|| panic!("no graph: {}", t.screen()));
+        let (cur, want) = (g.cur, (g.series[0] == "rows").then_some(g.groups[g.cur].1[0]));
+        t.keys(&["Enter"]);
+        assert!(t.app.graph.is_none(), "{}", t.app.status);
+        assert!(want.is_none_or(|n| n == t.sheet().nrows as f64), "{}", t.app.status);
+        let rows = t.strs("name");
+        t.keys(&["q"]);
+        assert_eq!(t.app.graph.as_ref().map(|g| g.cur), Some(cur), "back to the graph, on the same bar");
+        rows
+    };
+    // a text column: its values
+    t.goto("city");
+    assert_eq!(check(&mut t, &["."]), ["bob", "eve"]);
+    // a number: its bins (one per value from 1 to 10): 7
+    t.keys(&["q"]);
+    t.goto("amount");
+    assert_eq!(check(&mut t, &[".", "j", "j", "j", "j", "j", "j"]), ["carol", "dave"]);
+    // bars by a key: that key's rows
+    t.keys(&["q"]);
+    t.goto("city");
+    t.keys(&["!"]);
+    t.goto("amount");
+    let rows = check(&mut t, &["."]);
+    assert_eq!(rows, ["alice", "carol"], "Paris: the largest sum first");
+    // s: the graph as an SVG image
+    let path = t.dir.join("g.svg");
+    t.keys(&["s", "^u", path.to_str().unwrap(), "Enter"]);
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("<svg"), "{}", t.app.status);
+    assert!(t.app.graph.is_some());
+}
+
+#[test]
+fn rows_of_every_bin_of_decimals() {
+    let mut t = T::new("decbins");
+    let p = t.file("x.csv", "x\n0.1\n0.25\n0.7\n1.3\n1.3\n0.333\n");
+    t.app.open(&p).unwrap();
+    t.keys(&["."]);
+    let n = t.app.graph.as_ref().unwrap().groups.len();
+    let mut total = 0;
+    for _ in 0..n {
+        let g = t.app.graph.as_ref().unwrap();
+        let want = g.groups[g.cur].1[0];
+        t.keys(&["Enter"]);
+        assert_eq!(t.sheet().nrows as f64, want, "bin {}", t.app.status);
+        total += t.sheet().nrows;
+        t.keys(&["q", "j"]);
+    }
+    assert_eq!(total, 6, "every row in one bin");
+}
+
+#[test]
+fn interval_rows_of_a_series() {
+    let mut t = T::new("intervalrows");
+    let p = t.file("ev.csv", "day,type\n2024-01-01,err\n2024-01-01,ok\n2024-01-01,ok\n2024-01-03,err\n");
+    t.app.open(&p).unwrap();
+    t.goto("day");
+    t.keys(&["!"]);
+    t.goto("type");
+    t.keys(&["z.", "interval", "Enter", "^u", "day", "Enter", "plot", "Enter"]);
+    // the first day: all its rows, then only the picked series ("ok", the second)
+    t.keys(&["Enter"]);
+    assert_eq!(t.strs("type"), ["err", "ok", "ok"]);
+    t.keys(&["q", "Tab", "Tab", "Enter"]);
+    assert_eq!(t.strs("type"), ["ok", "ok"]);
+    t.keys(&["q", "Right", "Right", "Enter"]);
+    assert_eq!(t.sheet().nrows, 0, "no ok on the third day");
+}
+
+#[test]
 fn lists_say_what_is_out_of_view() {
     let mut t = T::sized("listmore", 100, 12);
     let p = t.file("a.csv", "a\n1\n");

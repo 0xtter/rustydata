@@ -162,7 +162,13 @@ impl<B: Backend> App<B> {
                 let select = values_select(&["keys", "command", "description"], &rows);
                 self.push_new("listing", "help".into(), select, SheetKind::Meta, &[], vec![])?;
             }
-            "quit-sheet" => drop(self.sheets.pop()),
+            "quit-sheet" => {
+                let id = self.sheets.pop().map(|s| s.id);
+                // the rows of a graph's bar (Enter): back to the graph
+                if self.graph_under.as_ref().is_some_and(|g| Some(g.0) == id) && !self.sheets.is_empty() {
+                    self.graph = self.graph_under.take().map(|g| g.1);
+                }
+            }
             "quit-all" => self.quit = true,
             _ => return Ok(false),
         }
