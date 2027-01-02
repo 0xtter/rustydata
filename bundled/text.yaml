@@ -33,11 +33,11 @@ tests:
       after an empty line
     sql: SELECT line_no, line FROM read_lines({file})
     expect:
-      - 1 | first line, with a comma
-      - 2 | "quoted"
-      - 3 | NULL
-      - 4 | after an empty line
+      - [1, "first line, with a comma"]
+      - [2, '"quoted"']
+      - [3, null]
+      - [4, after an empty line]
   - name: key=value pairs
     sql: SELECT kv_json('user=bob msg="a b" n=3 empty=')
     expect:
-      - '{"user":"bob","msg":"a b","n":"3","empty":""}'
+      - ['{"user":"bob","msg":"a b","n":"3","empty":""}']

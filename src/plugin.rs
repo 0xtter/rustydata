@@ -57,7 +57,7 @@ pub struct Plugin {
 }
 
 /// A check of a plugin: `sql` (with `{file}`: a file holding `file`) must give the rows `expect`
-/// (each its values joined by ` | `, NULL for none); `format`: that file (named `file_name`) opens
+/// (each a list of its values, as text; None: NULL); `format`: that file (named `file_name`) opens
 /// with this format.
 #[derive(Debug, Default)]
 pub struct Test {
@@ -65,7 +65,7 @@ pub struct Test {
     pub file: Option<String>,
     pub file_name: Option<String>,
     pub sql: Option<String>,
-    pub expect: Vec<String>,
+    pub expect: Vec<Row>,
     pub format: Option<String>,
 }
 
@@ -280,7 +280,7 @@ pub fn parse(src: &str) -> Result<Plugin, String> {
         p.formats.push(Format { name: fname, macro_name, files: list(&f["files"]), detect, generic: f["generic"].as_bool().unwrap_or(false) });
     }
     for t in items("tests")? {
-        let test = Test { name: s(&t, "name"), file: text(&t["file"]), file_name: text(&t["file_name"]), sql: text(&t["sql"]), expect: list(&t["expect"]), format: text(&t["format"]) };
+        let test = Test { name: s(&t, "name"), file: text(&t["file"]), file_name: text(&t["file_name"]), sql: text(&t["sql"]), expect: expected(&t["expect"]), format: text(&t["format"]) };
         if test.sql.is_none() && test.format.is_none() {
             return Err(format!("{name}: test {:?}: give sql (and expect) or format", test.name));
         }
@@ -306,12 +306,35 @@ pub fn parse_index(src: &str) -> Result<Vec<Entry>, String> {
         .collect()
 }
 
-/// The values of each row of `sql`, joined by ` | ` (NULL for none).
-fn rows(conn: &duckdb::Connection, sql: &str) -> Result<Vec<String>, String> {
+/// A row of a test: its values as text, None for NULL.
+pub type Row = Vec<Option<String>>;
+
+/// `expect:` of a test: each row a list of values (null: NULL), or a value alone (one column).
+fn expected(v: &Yaml) -> Vec<Row> {
+    let cell = |x: &Yaml| if matches!(x, Yaml::Null) { None } else { text(x) };
+    match v {
+        Yaml::Array(rows) => rows.iter().map(|r| if let Yaml::Array(vals) = r { vals.iter().map(cell).collect() } else { vec![cell(r)] }).collect(),
+        _ => vec![],
+    }
+}
+
+/// Rows as YAML flow lists, the way tests write them.
+fn show(rows: &[Row]) -> String {
+    let val = |v: &Option<String>| match v {
+        None => "null".to_string(),
+        Some(s) if s.is_empty() || s.contains([',', '[', ']', '{', '}', '#', '"', '\'', ':', '|']) || s.trim() != s || s == "null" => format!("{s:?}"),
+        Some(s) => s.clone(),
+    };
+    let rows: Vec<String> = rows.iter().map(|r| format!("[{}]", r.iter().map(val).collect::<Vec<_>>().join(", "))).collect();
+    format!("[{}]", rows.join(", "))
+}
+
+/// The values of each row of `sql`, as text.
+fn rows(conn: &duckdb::Connection, sql: &str) -> Result<Vec<Row>, String> {
     let q = format!("SELECT COLUMNS(*)::VARCHAR FROM ({sql})");
     let mut st = conn.prepare(&q).map_err(|e| e.to_string())?;
     let n = st.column_count();
-    let rows = st.query_map([], |r| (0..n).map(|i| r.get::<_, Option<String>>(i).map(|v| v.unwrap_or_else(|| "NULL".into()))).collect::<Result<Vec<_>, _>>().map(|v| v.join(" | ")));
+    let rows = st.query_map([], |r| (0..n).map(|i| r.get::<_, Option<String>>(i)).collect::<Result<Row, _>>());
     rows.map_err(|e| e.to_string())?.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
@@ -359,7 +382,7 @@ pub fn check(p: &Plugin, dir: &std::path::Path, find: &dyn Fn(&str) -> Option<Pl
         if let Some(sql) = &t.sql {
             match rows(&conn, &sql.replace("{file}", &lit(&path_s))) {
                 Ok(got) if got == t.expect => {}
-                Ok(got) => failed.push(format!("{what}:\n  expected {:?}\n  got      {got:?}", t.expect)),
+                Ok(got) => failed.push(format!("{what}:\n  expected {}\n  got      {}", show(&t.expect), show(&got))),
                 Err(e) => failed.push(format!("{what}: {e}")),
             }
         }
@@ -473,13 +496,13 @@ mod tests {
 
     #[test]
     fn tests_and_index() {
-        let p = parse("name: t\nrequires: [base]\nformats:\n  - name: f\n    macro: twice\n    detect: '^x='\ntests:\n  - name: ok\n    sql: SELECT twice(2), NULL\n    expect: [\"4 | NULL\"]\n  - name: wrong\n    sql: SELECT twice(1)\n    expect: [\"3\"]\n  - name: detected\n    file: \"x=1\\nx=2\\n\"\n    format: f\n").unwrap();
+        let p = parse("name: t\nrequires: [base]\nformats:\n  - name: f\n    macro: twice\n    detect: '^x='\ntests:\n  - name: ok\n    sql: SELECT twice(2), NULL\n    expect: [[4, null]]\n  - name: wrong\n    sql: SELECT twice(1)\n    expect: [\"3\"]\n  - name: detected\n    file: \"x=1\\nx=2\\n\"\n    format: f\n").unwrap();
         let base = |n: &str| (n == "base").then(|| parse("name: base\nmacros:\n  - name: twice\n    args: [v]\n    sql: v * 2\n").unwrap());
         let dir = std::env::temp_dir().join(format!("rustydata-check-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let failed = check(&p, &dir, &base).unwrap_err();
         assert_eq!(failed.len(), 1, "{failed:?}");
-        assert!(failed[0].starts_with("t: wrong") && failed[0].contains("[\"2\"]"), "{failed:?}");
+        assert!(failed[0].starts_with("t: wrong") && failed[0].contains("[[2]]"), "{failed:?}");
         assert!(check(&p, &dir, &|_| None).unwrap_err()[0].contains("requires base"));
         let _ = std::fs::remove_dir_all(&dir);
         // a generic format (listed first) comes after the specific ones, for names and contents
