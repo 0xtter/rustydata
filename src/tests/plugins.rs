@@ -155,3 +155,42 @@ fn plugins_from_a_repository() {
     t.app.load_plugin("keyval").unwrap();
     assert_eq!(t.app.plugins.iter().find(|p| p.name == "keyval").unwrap().description, "my own");
 }
+
+#[test]
+fn a_log_opens_with_nothing_downloaded_before() {
+    let mut t = T::new("sync");
+    let repo = repo(&t);
+    let cache = t.dir.join("cache");
+    t.app.plugin_repos = vec![repo];
+    t.app.plugin_cache = Some(cache.clone());
+    // a CSV does not reach the repositories
+    let c = t.file("a.csv", "x\n1\n");
+    t.app.open(&c).unwrap();
+    assert!(!cache.exists());
+    // a file no local plugin knows: the repositories' plugins come into the cache, one opens it
+    let f = t.file("who.log", "user=alice id=1\nuser=bob id=2\n");
+    t.app.open(&f).unwrap();
+    assert_eq!(t.strs("user"), ["alice", "bob"], "{}", t.app.status);
+    assert!(cache.join("keyval.yaml").is_file() && cache.join(".synced").is_file());
+    // once a day: another run does not download again
+    std::fs::remove_file(cache.join("keyval.yaml")).unwrap();
+    let mut u = T::new("sync2");
+    u.app.plugin_repos = t.app.plugin_repos.clone();
+    u.app.plugin_cache = Some(cache.clone());
+    let g = u.file("other.log", "nothing known\n");
+    u.app.open(&g).unwrap();
+    assert!(!cache.join("keyval.yaml").exists(), "not downloaded again: the cache is fresh");
+}
+
+/// The default repository on GitHub: `cargo test -- --ignored` (network).
+#[test]
+#[ignore]
+fn audit_log_from_the_default_repository() {
+    let mut t = T::new("github");
+    t.app.plugin_repos = vec![crate::plugin::DEFAULT_REPO.to_string()];
+    t.app.plugin_cache = Some(t.dir.join("cache"));
+    let f = t.file("audit.log", "type=USER_LOGIN msg=audit(1709287200.123:456): pid=1 uid=0 msg='op=login acct=\"root\" res=failed'\n");
+    t.app.open(&f).unwrap();
+    assert!(t.app.status.starts_with("read as auditd (plugin logs"), "{}", t.app.status);
+    assert_eq!(t.strs("type"), ["USER_LOGIN"]);
+}

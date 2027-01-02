@@ -217,6 +217,10 @@ lists them and explains how to write one.
   Saved and kept `.sql` sessions create the macros again.
 - **Offline**: downloaded plugins are kept in `~/.cache/rustydata/plugins/`; they load without
   the network, and their formats still open files by themselves.
+- **Nothing to load first**: `rustydata audit.log` (or `Enter` on it) with no plugin loaded or
+  downloaded: a file of an unknown type (not csv, json, parquet...) that no local plugin knows
+  brings the repositories' plugins into the cache (once a day at most), and the one that knows it
+  opens it.
 - **Repositories**: `plugin_repos:` in config.yaml, searched in order; a repository is a URL or a
   folder holding an `index.yaml` (the plugins' names, files and descriptions).
 - **Bundled**: `text` is compiled in (`bundled/`): the `lines` format (any text file, one row per

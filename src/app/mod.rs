@@ -113,6 +113,8 @@ pub struct App<B: Backend> {
     pub plugin_repos: Vec<String>,
     /// Where plugins downloaded from repositories are kept.
     pub plugin_cache: Option<std::path::PathBuf>,
+    /// The repositories were copied into the cache in this run (or tried).
+    synced: bool,
     /// Categories of rows (b), in the order they were first seen: their colors.
     pub(crate) categories: Vec<String>,
     /// Where sessions are kept (a folder of .sql scripts each, rewritten after every change).
@@ -172,6 +174,7 @@ impl<B: Backend> App<B> {
             plugin_dir: None,
             plugin_repos: vec![],
             plugin_cache: None,
+            synced: false,
             categories: vec![],
             backup_dir: None,
             session: None,

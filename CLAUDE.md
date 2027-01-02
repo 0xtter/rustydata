@@ -38,6 +38,8 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   --check-plugin .` there runs their tests), not in this one; they use an existing extension's
   functions when one has them (`extensions: [netquack]`) rather than hand-written regexes.
   Downloads go through DuckDB (`read_text`, httpfs): no HTTP crate.
+  A file of an unknown extension that no local format opens triggers `sync_repos` (every
+  repository plugin into the cache, once a run and once a day: `.synced`), then a second look.
   Macros are created with `run_statement` (both connections, kept in `setup` for `.sql` replays).
   Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
   contain `: `; every plugin carries `tests:` (samples of its formats). Opening a file tries the

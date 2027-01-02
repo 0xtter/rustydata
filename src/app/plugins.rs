@@ -28,6 +28,11 @@ pub(super) fn category_color(categories: &[String], name: &str) -> Color {
     CATEGORY_COLORS[i % CATEGORY_COLORS.len()]
 }
 
+/// An extension a built-in reader opens (csv, json, parquet...).
+fn known_ext(e: &str) -> bool {
+    !e.is_empty() && loader::registry().iter().any(|l| l.extensions().contains(&e))
+}
+
 /// A plugin in the zL list: name, description, where it is, (repository, file) to download it from.
 type Listed = (String, String, String, Option<(String, String)>);
 
@@ -268,22 +273,59 @@ impl<B: Backend> App<B> {
     /// bundled and downloaded plugins count too: one that is not loaded yet is loaded for it. Some((SQL relation,
     /// format, plugin)).
     pub(super) fn plugin_format(&mut self, path: &str, filetype: Option<&str>) -> Res<Option<(String, String, String)>> {
-        let others = self.known_plugins();
-        let all: Vec<(&plugin::Plugin, &plugin::Format)> = self.plugins.iter().chain(&others).flat_map(|p| p.formats.iter().map(move |f| (p, f))).collect();
-        let known = |e: &str| !e.is_empty() && loader::registry().iter().any(|l| l.extensions().contains(&e));
-        let found = match filetype {
-            Some(ft) => all.iter().find(|(_, f)| f.name == ft),
-            None => all.iter().find(|(_, f)| f.matches(path, known)).or_else(|| {
-                let lines = self.first_lines(path);
-                all.iter().find(|(_, f)| f.detects(&lines))
-            }),
-        };
-        let Some((p, f)) = found else { return Ok(None) };
-        let (call, format, name) = (format!("{}({})", f.macro_name, lit(path)), f.name.clone(), p.name.clone());
+        let mut found = self.find_format(path, filetype);
+        // nothing here knows it: the repositories may (not for a file a built-in reader opens)
+        if found.is_none() && (filetype.is_some() || !known_ext(&loader::extension(path))) && self.sync_repos() {
+            found = self.find_format(path, filetype);
+        }
+        let Some((call, format, name)) = found else { return Ok(None) };
         if !self.plugins.iter().any(|x| x.name == name) {
             self.load_plugin(&name)?;
         }
         Ok(Some((call, format, name)))
+    }
+
+    /// The first format (loaded, bundled or downloaded plugins) that opens this file: (SQL
+    /// relation, format, plugin).
+    fn find_format(&self, path: &str, filetype: Option<&str>) -> Option<(String, String, String)> {
+        let others = self.known_plugins();
+        let all: Vec<(&plugin::Plugin, &plugin::Format)> = self.plugins.iter().chain(&others).flat_map(|p| p.formats.iter().map(move |f| (p, f))).collect();
+        let found = match filetype {
+            Some(ft) => all.iter().find(|(_, f)| f.name == ft),
+            None => all.iter().find(|(_, f)| f.matches(path, known_ext)).or_else(|| {
+                let lines = self.first_lines(path);
+                all.iter().find(|(_, f)| f.detects(&lines))
+            }),
+        };
+        found.map(|(p, f)| (format!("{}({})", f.macro_name, lit(path)), f.name.clone(), p.name.clone()))
+    }
+
+    /// Copies the plugins of the repositories into the cache (not loading them), so that their
+    /// formats open files with nothing downloaded before: at most once a run, and once a day.
+    /// Whether it got any.
+    fn sync_repos(&mut self) -> bool {
+        let Some(dir) = self.plugin_cache.clone() else { return false };
+        if self.plugin_repos.is_empty() || std::mem::replace(&mut self.synced, true) {
+            return false;
+        }
+        let stamp = dir.join(".synced");
+        let fresh = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < 86400);
+        if fresh {
+            return false;
+        }
+        let mut got = std::collections::HashSet::new();
+        for repo in self.plugin_repos.clone() {
+            for e in self.repo_index(&repo).unwrap_or_default() {
+                // a name in two repositories: the first one's
+                if !got.contains(&e.name) && self.download(&repo, &e.file).is_ok() {
+                    got.insert(e.name);
+                }
+            }
+        }
+        if !got.is_empty() {
+            let _ = std::fs::write(&stamp, "");
+        }
+        !got.is_empty()
     }
 
     /// The first non-empty lines of a local text file (also .gz), to recognize its format; none
