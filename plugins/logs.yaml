@@ -144,36 +144,48 @@ macros:
         coalesce(j->>'service', j->>'proto') AS service, j AS fields, line_no
       FROM k
     help: "key=value logs (FortiGate and others): time, device, action, addresses, ports, all fields (JSON)"
+# Opened by their file names, else by their content (`detect`: a regex at least half of a file's
+# first lines match; the first format that matches wins: the precise ones come first).
 formats:
   - name: lines
     macro: read_lines
-  - name: syslog
-    macro: read_syslog
-    files: ["syslog", "syslog.*", "messages", "messages.*", "*.syslog", "daemon.log*", "kern.log*", "user.log*"]
-  - name: authlog
-    macro: read_authlog
-    files: ["auth.log*", "secure", "secure-*", "secure.*"]
-  - name: journal
-    macro: read_journal
-    files: ["*.journal.json*", "journal*.json*"]
-  - name: auditd
-    macro: read_auditd
-    files: ["audit.log*"]
-  - name: access-log
-    macro: read_access_log
-    files: ["access.log*", "access_log*", "*-access.log*", "*_access.log*", "*.access.log*", "ssl_access_log*"]
   - name: evtx-json
     macro: read_evtx_json
     files: ["*.evtx.json*", "*.evtx.jsonl*", "*evtx*.jsonl*"]
+    detect: '^\s*\{\s*"Event"\s*:\s*\{'
+  - name: journal
+    macro: read_journal
+    files: ["*.journal.json*", "journal*.json*"]
+    detect: '"__REALTIME_TIMESTAMP"\s*:'
+  - name: auditd
+    macro: read_auditd
+    files: ["audit.log*"]
+    detect: '^type=\S+ msg=audit\(\d+\.\d+:\d+\)'
+  - name: access-log
+    macro: read_access_log
+    files: ["access.log*", "access_log*", "*-access.log*", "*_access.log*", "*.access.log*", "ssl_access_log*"]
+    detect: '^\S+ \S+ \S+ \[\d{2}/\w{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4}\] "'
   - name: pfirewall
     macro: read_pfirewall
     files: ["pfirewall.log*"]
-  - name: iptables
-    macro: read_iptables
-    files: ["ufw.log*", "iptables.log*"]
-  - name: filterlog
-    macro: read_filterlog
-    files: ["filter.log*", "filterlog*"]
+    detect: '^(#|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} (ALLOW|DROP|INFO-EVENTS-LOST) )'
   - name: kv-log
     macro: read_kv_log
     files: ["*fortigate*.log*", "*fortinet*.log*"]
+    detect: '^date=\d{4}-\d{2}-\d{2} time=\d{2}:\d{2}:\d{2} '
+  - name: iptables
+    macro: read_iptables
+    files: ["ufw.log*", "iptables.log*"]
+    detect: ' kernel: .*\bSRC=\S+ DST=\S+'
+  - name: filterlog
+    macro: read_filterlog
+    files: ["filter.log*", "filterlog*"]
+    detect: ' filterlog(\[\d+\])?: \d*,'
+  - name: authlog
+    macro: read_authlog
+    files: ["auth.log*", "secure", "secure-*", "secure.*"]
+    detect: '^(\w{3} +\d{1,2} \d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\S+) \S+ (sshd|sudo|su|login|passwd|useradd|usermod|groupadd|chpasswd|systemd-logind|polkitd|CRON|cron|pam_\w+|unix_chkpwd)(\[\d+\])?: '
+  - name: syslog
+    macro: read_syslog
+    files: ["syslog", "syslog.*", "messages", "messages.*", "*.syslog", "daemon.log*", "kern.log*", "user.log*"]
+    detect: '^(\w{3} +\d{1,2} \d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*) \S+ [^:\[\s]+(\[\d+\])?: '

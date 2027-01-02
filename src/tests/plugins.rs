@@ -233,3 +233,34 @@ fn open_as_from_a_directory() {
     t.keys(&["O", "csv  (built", "Enter"]);
     assert_eq!(t.app.sheets.len(), n + 2, "{}", t.app.status);
 }
+
+#[test]
+fn enter_recognizes_logs_by_their_content() {
+    let mut t = T::new("detect");
+    t.file("box1.txt", "Mar  1 10:00:00 srv sshd[1]: Failed password for root from 1.2.3.4 port 22 ssh2\nMar  1 10:00:01 srv CRON[2]: pam_unix(cron:session): session opened for user root\n");
+    t.file("kernel.txt", "Mar  1 10:00:00 h systemd[1]: Started x.\nMar  1 10:00:01 h kernel: eth0 up\n");
+    t.file("export.json", "{\"Event\":{\"System\":{\"EventID\":4688,\"TimeCreated\":{\"#attributes\":{\"SystemTime\":\"2024-03-01T10:00:00Z\"}}},\"EventData\":{\"CommandLine\":\"whoami\"}}}\n");
+    t.file("web.out", "1.2.3.4 - - [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.1\" 200 5\n");
+    t.file("plain.csv", "a,b\n1,2\n");
+    let dir = t.dir.to_string_lossy().into_owned();
+    t.app.open(&dir).unwrap();
+    let mut enter = |t: &mut T, name: &str| {
+        let row = t.strs("name").iter().position(|n| n == name).unwrap();
+        t.app.sheets.last_mut().unwrap().cur_row = row as u64;
+        t.keys(&["Enter"]);
+        let (status, cols) = (t.app.status.clone(), t.names());
+        t.keys(&["q"]);
+        (status, cols)
+    };
+    // the logs plugin loads itself for them
+    let (s, cols) = enter(&mut t, "box1.txt");
+    assert!(s.starts_with("read as authlog"), "{s}");
+    assert!(cols.contains(&"src_ip".to_string()), "{cols:?}");
+    assert!(t.app.plugins.iter().any(|p| p.name == "logs"));
+    assert!(enter(&mut t, "kernel.txt").0.starts_with("read as syslog"));
+    let (s, cols) = enter(&mut t, "export.json");
+    assert!(s.starts_with("read as evtx-json") && cols.contains(&"command_line".to_string()), "{s} {cols:?}");
+    assert!(enter(&mut t, "web.out").0.starts_with("read as access-log"));
+    // anything else opens as before
+    assert_eq!(enter(&mut t, "plain.csv").1, ["a", "b"]);
+}

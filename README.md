@@ -212,7 +212,9 @@ them, and file formats. Three come with rustydata, loaded only when asked for:
   of a URL; select the rows matching an IOC list (a text file, one per line, `#` comments; equal to,
   or containing, one of them), private or public IPs, an IPv4 or IPv6 range. netquack's own
   functions (`ip_type`, `extract_domain`, `get_tranco_rank`...) are then in the function palette.
-- **logs**: file formats, opened by the file's name (`auth.log.2.gz`, `access.log`, `pfirewall.log`...)
+- **logs**: file formats. `Enter` (or `rustydata file`) opens a log with its parser by itself: by
+  the file's name (`auth.log.2.gz`, `access.log`, `pfirewall.log`...), else by its first lines (a
+  syslog, access log or Windows event export with any name); the plugin loads itself for it. Also
   or `-f NAME`, or `O` (a list of formats for the file under the cursor of a directory, or the
   selected files; also File > open as) or Ext > Plugins > logs > open as: `syslog`, `authlog` (sshd, sudo, PAM: event, user,
   source IP), `journal` (`journalctl -o json`), `auditd`, `access-log` (Apache/nginx), `evtx-json`
@@ -255,6 +257,7 @@ formats:
   - name: mylog
     macro: read_mylog            # a table macro called with the path
     files: ["*.mylog", "mylog.*"]
+    detect: '^\d{4}-\d{2}-\d{2}\|'          # or: a regex at least half of its first lines match
 ```
 
 In commands, `{col}` is the cursor column (as SQL), `{colname}` its name, `{table}` the sheet,

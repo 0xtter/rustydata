@@ -27,6 +27,7 @@
 //!   - name: syslog
 //!     macro: read_syslog
 //!     files: ["syslog*", "auth.log*", "messages*"]   # file names it opens by itself
+//!     detect: '^\w{3} +\d+ [\d:]{8} '  # or a regex most of its first lines match
 //! ```
 //!
 //! In commands: `{col}` is the cursor column's SQL expression, `{colname}` its name, `{table}` the
@@ -90,6 +91,8 @@ pub struct Format {
     pub macro_name: String,
     /// File name patterns (`*`, `?`) this format opens without being asked.
     pub files: Vec<String>,
+    /// A regex most of a file's first lines match when it is in this format (any name).
+    pub detect: Option<regex::Regex>,
 }
 
 impl Macro {
@@ -99,6 +102,13 @@ impl Macro {
 }
 
 impl Format {
+    /// Whether at least half of these first lines of a file (and one) match `detect`.
+    pub fn detects(&self, lines: &[String]) -> bool {
+        let Some(re) = &self.detect else { return false };
+        let n = lines.iter().filter(|l| re.is_match(l)).count();
+        n > 0 && n * 2 >= lines.len()
+    }
+
     /// Whether it opens this file by its name (the last part of the path). A file whose
     /// extension a built-in reader knows (`known`) only when the pattern names it (`*.evtx.json`).
     pub fn matches(&self, path: &str, known: impl Fn(&str) -> bool) -> bool {
@@ -228,7 +238,8 @@ pub fn parse(src: &str) -> Result<Plugin, String> {
         if fname.is_empty() || !ident(&macro_name) {
             return Err(format!("{name}: a format needs a name and a macro"));
         }
-        p.formats.push(Format { name: fname, macro_name, files: list(&f["files"]) });
+        let detect = text(&f["detect"]).map(|r| regex::Regex::new(&r)).transpose().map_err(|e| format!("{name}: format {fname}: detect: {e}"))?;
+        p.formats.push(Format { name: fname, macro_name, files: list(&f["files"]), detect });
     }
     Ok(p)
 }

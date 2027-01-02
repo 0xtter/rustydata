@@ -161,18 +161,41 @@ impl<B: Backend> App<B> {
         }
     }
 
-    /// The SQL relation of a file opened by a plugin format: the one named `filetype`, else the
-    /// first whose file names match.
-    pub(super) fn plugin_format(&self, path: &str, filetype: Option<&str>) -> Option<String> {
-        let mut all = self.plugins.iter().flat_map(|p| &p.formats);
-        let f = match filetype {
-            Some(ft) => all.find(|f| f.name == ft),
-            None => {
-                let known = |e: &str| !e.is_empty() && loader::registry().iter().any(|l| l.extensions().contains(&e));
-                all.find(|f| f.matches(path, known))
-            }
-        }?;
-        Some(format!("{}({})", f.macro_name, lit(path)))
+    /// The plugin format a file opens with: the one named `filetype` (-f); else the first whose
+    /// file names match; else the first that `detect`s most of its first lines. The formats of the
+    /// bundled plugins count too: one that is not loaded yet is loaded for it. Some((SQL relation,
+    /// format, plugin)).
+    pub(super) fn plugin_format(&mut self, path: &str, filetype: Option<&str>) -> Res<Option<(String, String, String)>> {
+        let bundled: Vec<plugin::Plugin> = plugin::BUNDLED.iter().filter(|b| !self.plugins.iter().any(|p| p.name == b.0)).filter_map(|b| plugin::parse(b.1).ok()).collect();
+        let all: Vec<(&plugin::Plugin, &plugin::Format)> = self.plugins.iter().chain(&bundled).flat_map(|p| p.formats.iter().map(move |f| (p, f))).collect();
+        let known = |e: &str| !e.is_empty() && loader::registry().iter().any(|l| l.extensions().contains(&e));
+        let found = match filetype {
+            Some(ft) => all.iter().find(|(_, f)| f.name == ft),
+            None => all.iter().find(|(_, f)| f.matches(path, known)).or_else(|| {
+                let lines = self.first_lines(path);
+                all.iter().find(|(_, f)| f.detects(&lines))
+            }),
+        };
+        let Some((p, f)) = found else { return Ok(None) };
+        let (call, format, name) = (format!("{}({})", f.macro_name, lit(path)), f.name.clone(), p.name.clone());
+        if !self.plugins.iter().any(|x| x.name == name) {
+            self.load_plugin(&name)?;
+        }
+        Ok(Some((call, format, name)))
+    }
+
+    /// The first non-empty lines of a local text file (also .gz), to recognize its format; none
+    /// for remote and binary files.
+    fn first_lines(&self, path: &str) -> Vec<String> {
+        let ext = loader::extension(path);
+        if path.contains("://") || ["parquet", "xlsx", "xls", "duckdb", "ddb", "db", "sqlite", "sqlite3", "sql"].contains(&ext.as_str()) {
+            return vec![];
+        }
+        let sql = format!(
+            "SELECT line FROM read_csv({}, columns = {{'line': 'VARCHAR'}}, header = false, delim = chr(0), quote = '', escape = '', auto_detect = false, strict_mode = false) WHERE trim(line) <> '' LIMIT 20",
+            lit(path)
+        );
+        self.db.conn.prepare(&sql).and_then(|mut st| st.query_map([], |r| r.get(0))?.collect()).unwrap_or_default()
     }
 
     /// The files to open: on a directory sheet the selected ones, else the one under the cursor.

@@ -37,7 +37,9 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   domains, URLs) rather than hand-written regexes.
   Macros are created with `run_statement` (both connections, kept in `setup` for `.sql` replays).
   Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
-  contain `: `; every bundled format has a sample in `src/tests/plugins.rs`.
+  contain `: `; every bundled format has a sample in `src/tests/plugins.rs`. Opening a file tries the
+  plugin formats first (`plugin_format`: -f, file names, then `detect` on its first lines), those
+  of bundled plugins not loaded yet included; the first match wins, so precise formats go first.
 - Sessions: `App::backup` (files.rs) writes every data sheet's script (`setup` + `sql_lines`) to
   `backup_dir/<time>_<pid>/` after each event of `run`, when they changed; `restore_session`
   (zR, --restore) replays them with `open_script`. Anything a sheet depends on must be in its

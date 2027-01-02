@@ -97,9 +97,11 @@ impl<B: Backend> App<B> {
             }
             _ => path,
         };
-        // a plugin format: by -f, else by the file's name
-        if path != "-" && let Some(rel) = self.plugin_format(path, self.opts.filetype.as_deref()) {
-            return self.open_rel(loader::title_of(path), rel, RelKind::Data, vec![], false);
+        // a plugin format: by -f, else by the file's name, else by its first lines
+        if path != "-" && let Some((rel, format, plugin)) = self.plugin_format(path, self.opts.filetype.clone().as_deref())? {
+            self.open_rel(loader::title_of(path), rel, RelKind::Data, vec![], false)?;
+            self.msg(format!("read as {format} (plugin {plugin}; O opens it another way)"));
+            return Ok(());
         }
         let mut opts = self.opts.clone();
         if let Some(o) = reader_opts.map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) {
