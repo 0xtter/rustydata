@@ -231,32 +231,24 @@
 <text x="593.6" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="602.0" y="287.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 1995.0</text>
 <text x="660.8" y="287.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="305.5" fill="#c678dd" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">2026-05-08 08:20:00</text>
-<text x="182.0" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">┃</text>
-<text x="190.4" y="305.5" fill="#56b6c2" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 13</text>
-<text x="215.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="224.0" y="305.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Dennis  </text>
-<text x="291.2" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="299.6" y="305.5" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">East  </text>
-<text x="350.0" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="358.4" y="305.5" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">phone   </text>
-<text x="425.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="434.0" y="305.5" fill="#c8ccd4" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shipped  </text>
+<text x="14.0" y="305.5" fill="#61afef" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╭─</text>
+<text x="30.8" y="305.5" fill="#56b6c2" textLength="361.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> 13/13 · ↑↓ choose · Enter run · Esc close </text>
+<text x="392.0" y="305.5" fill="#61afef" textLength="117.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">─────────────╮</text>
 <text x="509.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="518.0" y="305.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        2</text>
 <text x="593.6" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="602.0" y="305.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 1302.0</text>
 <text x="660.8" y="305.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="14.0" y="323.5" fill="#61afef" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╭─</text>
-<text x="30.8" y="323.5" fill="#56b6c2" textLength="361.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> 12/12 · ↑↓ choose · Enter run · Esc close </text>
-<text x="392.0" y="323.5" fill="#61afef" textLength="117.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">─────────────╮</text>
+<text x="14.0" y="323.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="22.4" y="323.5" fill="#c8ccd4" textLength="478.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   cumulative          false                             </text>
+<text x="501.2" y="323.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="509.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="518.0" y="323.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>
 <text x="593.6" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="602.0" y="323.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 4656.0</text>
 <text x="660.8" y="323.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="341.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="341.5" fill="#c8ccd4" textLength="478.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   cumulative          false                             </text>
+<text x="22.4" y="341.5" fill="#c8ccd4" textLength="478.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   intervals drawn as  auto                              </text>
 <text x="501.2" y="341.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="509.6" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="518.0" y="341.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        2</text>
@@ -264,7 +256,7 @@
 <text x="602.0" y="341.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  164.8</text>
 <text x="660.8" y="341.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="359.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="359.5" fill="#c8ccd4" textLength="478.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   intervals drawn as  auto                              </text>
+<text x="22.4" y="359.5" fill="#c8ccd4" textLength="478.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   value column        (cursor)                          </text>
 <text x="501.2" y="359.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="509.6" y="359.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="518.0" y="359.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        4</text>

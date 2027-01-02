@@ -34,7 +34,9 @@ impl<B: Backend> App<B> {
     pub(super) fn intervals(&mut self, x: &Column, split: &[Column], value: Option<&Column>, t: &str) -> Res<Graph> {
         let o = self.graph_opts.clone();
         let agg = match (o.value.as_str(), value) {
-            ("auto", Some(_)) => "sum",
+            // a number adds up; other values are counted once each
+            ("auto", Some(v)) if v.kind().numeric() => "sum",
+            ("auto", Some(_)) => "count distinct",
             ("auto", None) => "count",
             (a, _) => a,
         };

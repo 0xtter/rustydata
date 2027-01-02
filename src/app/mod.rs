@@ -105,6 +105,8 @@ pub struct App<B: Backend> {
     pub(crate) graph_opts: graph::GraphOpts,
     /// How every regex command matches (`z/`), kept for the session.
     pub(crate) re_opts: options::RegexOpts,
+    /// Values to pick from in the settings list being shown, by field (the sheet's columns...).
+    pub(crate) form_choices: Vec<(String, Vec<String>)>,
     /// Loaded plugins, in loading order.
     pub(crate) plugins: Vec<crate::plugin::Plugin>,
     /// Where plugins are looked for by name (`NAME.yaml`), besides the bundled ones.
@@ -170,6 +172,7 @@ impl<B: Backend> App<B> {
             graph_under: None,
             graph_opts: Default::default(),
             re_opts: Default::default(),
+            form_choices: vec![],
             plugins: vec![],
             plugin_dir: None,
             plugin_repos: vec![],

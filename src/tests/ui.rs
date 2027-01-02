@@ -569,15 +569,15 @@ fn lists_say_what_is_out_of_view() {
     let mut t = T::sized("listmore", 100, 12);
     let p = t.file("a.csv", "a\n1\n");
     t.app.open(&p).unwrap();
-    // 11 settings and "plot" on 8 rows: the 4 at the top are out of view
+    // 12 settings and "plot" on 8 rows: the 5 at the top are out of view
     t.keys(&["z."]);
     let s = t.last_screen.borrow().clone().unwrap();
     let text: String = (0..s.area.height).map(|y| (0..s.area.width).map(|x| s[(x, y)].symbol()).collect::<String>() + "\n").collect();
-    assert!(text.contains("↑ 4 more") && text.matches("more").count() == 1, "{text}");
-    t.keys(&["z.", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up"]);
+    assert!(text.contains("↑ 5 more") && text.matches("more").count() == 1, "{text}");
+    t.keys(&["z.", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up"]);
     let s = t.last_screen.borrow().clone().unwrap();
     let text: String = (0..s.area.height).map(|y| (0..s.area.width).map(|x| s[(x, y)].symbol()).collect::<String>() + "\n").collect();
-    assert!(text.contains("↓ 4 more") && text.matches("more").count() == 1, "{text}");
+    assert!(text.contains("↓ 5 more") && text.matches("more").count() == 1, "{text}");
 }
 
 #[test]
@@ -621,4 +621,28 @@ fn small_terminals_do_not_crash() {
         t.keys(&["q", "z."]);
         t.keys(&["F10", "Down"]);
     }
+}
+
+#[test]
+fn interval_value_of_another_column() {
+    let mut t = T::new("valuecol");
+    let p = t.file("w.csv", "day,status,ip,bytes\n2024-01-01,200,1.1.1.1,10\n2024-01-01,200,1.1.1.1,20\n2024-01-01,200,2.2.2.2,5\n2024-01-01,404,3.3.3.3,1\n2024-01-02,404,3.3.3.3,7\n");
+    t.app.open(&p).unwrap();
+    t.goto("day");
+    t.keys(&["!"]);
+    // colors by status (the cursor), distinct IPs per day: the value column, picked from the columns
+    t.goto("status");
+    t.keys(&["z.", "interval", "Enter", "^u", "day", "Enter", "value column", "Enter", "ip", "Enter", "interval value", "Enter", "count distinct", "Enter", "plot", "Enter"]);
+    let (series, groups, _) = intervals(&t);
+    assert_eq!(series, ["200", "404"], "{}", t.app.status);
+    assert_eq!(groups[0].1, [2.0, 1.0]);
+    assert!(t.screen().contains("distinct ip per day of day, by status"), "{}", t.screen());
+    // auto: a text column is counted distinct, a number added up
+    t.keys(&["q", "z.", "interval value", "Enter", "auto", "Enter", "plot", "Enter"]);
+    assert_eq!(intervals(&t).1[0].1, [2.0, 1.0]);
+    t.keys(&["q", "z.", "value column", "Enter", "bytes", "Enter", "plot", "Enter"]);
+    assert_eq!(intervals(&t).1[0].1, [35.0, 1.0]);
+    // (cursor): as before, the rows by status
+    t.keys(&["q", "z.", "value column", "Enter", "(cursor)", "Enter", "plot", "Enter"]);
+    assert_eq!(intervals(&t).1[0].1, [3.0, 1.0]);
 }

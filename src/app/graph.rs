@@ -37,6 +37,9 @@ const COLORS: [Color; 11] = [
     Color::Indexed(99),
 ];
 
+/// `value column` in z.: the cursor column.
+const CURSOR_COL: &str = "(cursor)";
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ChartKind {
     /// Chosen from the key columns (see the module doc).
@@ -70,6 +73,9 @@ pub struct GraphOpts {
     pub interval: Option<String>,
     /// What an interval shows: `count` (rows), an aggregator of the cursor column, or `auto`.
     pub value: String,
+    /// The column `value` is computed on (the cursor column giving the colors); None: the cursor
+    /// column itself.
+    pub value_col: Option<String>,
     /// `stacked bars`, `overlaid bars`, `100% bars`, `lines` or `auto` (bars for counts and sums, lines otherwise).
     pub draw: String,
     /// Each interval adds up the ones before it.
@@ -78,7 +84,7 @@ pub struct GraphOpts {
 
 impl Default for GraphOpts {
     fn default() -> Self {
-        GraphOpts { chart: ChartKind::Auto, bins: None, bars: 30, by_label: false, series: 8, points: 4000, lines: false, interval: None, value: "auto".into(), draw: "auto".into(), cumulative: false }
+        GraphOpts { chart: ChartKind::Auto, bins: None, bars: 30, by_label: false, series: 8, points: 4000, lines: false, interval: None, value: "auto".into(), value_col: None, draw: "auto".into(), cumulative: false }
     }
 }
 
@@ -102,6 +108,7 @@ impl GraphOpts {
             f("points drawn as", if self.lines { "lines" } else { "dots" }.into()),
             f("interval", self.interval.clone().unwrap_or("auto".into())),
             f("interval value", self.value.clone()),
+            f("value column", self.value_col.clone().unwrap_or(CURSOR_COL.into())),
             f("intervals drawn as", self.draw.clone()),
             f("cumulative", self.cumulative.to_string()),
         ]
@@ -127,6 +134,7 @@ impl GraphOpts {
             lines: get("points drawn as") == "lines",
             interval: Some(get("interval")).filter(|v| !v.is_empty() && *v != "auto").map(String::from),
             value: Some(get("interval value")).filter(|v| !v.is_empty()).unwrap_or("auto").into(),
+            value_col: Some(get("value column")).filter(|v| !v.is_empty() && *v != CURSOR_COL).map(str::to_string),
             draw: Some(get("intervals drawn as")).filter(|v| !v.is_empty()).unwrap_or("auto").into(),
             cumulative: get("cumulative") == "true",
         })
@@ -224,7 +232,12 @@ impl<B: Backend> App<B> {
 
     pub(super) fn plot_form(&mut self) -> Res<()> {
         let mut fields = self.graph_opts.fields();
-        self.options_form("graph settings: ", "plot", &mut fields, |_| {}, "")?;
+        let s = self.sh();
+        let cols = std::iter::once(CURSOR_COL.to_string()).chain(s.vis().iter().map(|&i| s.cols[i].name.clone())).collect();
+        self.form_choices = vec![("value column".into(), cols)];
+        let r = self.options_form("graph settings: ", "plot", &mut fields, |_| {}, "");
+        self.form_choices.clear();
+        r?;
         self.graph_opts = GraphOpts::from_fields(&fields)?;
         self.plot(false)
     }
@@ -255,7 +268,8 @@ impl<B: Backend> App<B> {
             // a date: rows over time
             ChartKind::Auto if !all && is_date(&cur) => ChartKind::Intervals,
             ChartKind::Auto if keys.is_empty() || (!all && cur.key) => ChartKind::Distribution,
-            ChartKind::Auto if x.is_some() && !all && !cur.kind().numeric() => ChartKind::Intervals,
+            // text, codes (a few integers) or a value column: colors over time
+            ChartKind::Auto if x.is_some() && !all && (!cur.kind().numeric() || self.graph_opts.value_col.is_some() || (cur.kind() == Kind::Int && self.few_values(&cur, &t))) => ChartKind::Intervals,
             ChartKind::Auto if x.is_some() => ChartKind::Points,
             chart => chart,
         };
@@ -280,7 +294,15 @@ impl<B: Backend> App<B> {
                     "auto" => cur.kind().numeric() && !(cur.kind() == Kind::Int && self.few_values(&cur, &t)),
                     _ => true,
                 };
-                let (split, value) = if cur.name == x.name {
+                // a value column: the cursor column gives the colors, the value is computed on it
+                let vcol = match &self.graph_opts.value_col {
+                    Some(n) => Some(vis.iter().find(|c| c.name == *n).cloned().ok_or_else(|| format!("value column {n}: no such column shown (z.)"))?),
+                    None => None,
+                }
+                .filter(|v| v.name != cur.name);
+                let (split, value) = if let Some(v) = vcol {
+                    (if cur.name == x.name { others } else { vec![cur.clone()] }, Some(v))
+                } else if cur.name == x.name {
                     (others, None)
                 } else if as_value {
                     (others, Some(cur.clone()))

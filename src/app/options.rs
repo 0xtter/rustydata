@@ -65,11 +65,15 @@ impl<B: Backend> App<B> {
                     sel = i;
                     let (name, value) = fields[i - 1].clone();
                     // Esc while editing keeps the old value and goes back to the list
-                    let options = choices(&name);
+                    // the values to pick from: this form's own (columns of the sheet...), else the usual
+                    let options: Vec<String> = match self.form_choices.iter().find(|c| c.0 == name) {
+                        Some(c) => c.1.clone(),
+                        None => choices(&name).iter().map(|o| o.to_string()).collect(),
+                    };
                     let new = if options.is_empty() {
                         self.prompt(&format!("{name}: "), &value, None)
                     } else {
-                        let items: Vec<String> = options.iter().map(|o| o.to_string()).collect();
+                        let items = options.clone();
                         let at = options.iter().position(|o| *o == value).unwrap_or(0);
                         self.pick_from(&format!("{name}: "), &items, at).map(|j| items[j].clone())
                     };

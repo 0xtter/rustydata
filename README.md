@@ -76,9 +76,12 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Graph settings**: `z.` shows them in a list first: chart (auto, distribution, bars, points,
   intervals), bins, bars shown and their order (value or label), series shown, points per series,
   dots or lines; for interval charts, the interval (`auto`, or `1 hour`, `day`, `7 days`, `month`...
-  for a date, a number for a number), the value (count: the rows, the cursor column giving the colors; count distinct: the
-  different values of the cursor column, of any type; sum, mean, min, max, median of the cursor
-  column), drawn as stacked bars, overlaid bars (each series from 0, the smaller in front), 100% bars
+  for a date, a number for a number), the value (count: the rows, the cursor column giving the
+  colors; count distinct: the different values of the cursor column, of any type; sum, mean, min,
+  max, median of the cursor column), the value column (`(cursor)`, or another column: the cursor
+  column then gives the colors and the value is computed on that one, e.g. the distinct `ip` per
+  hour of each `status`; `auto` adds up a number, counts the distinct values of anything else),
+  drawn as stacked bars, overlaid bars (each series from 0, the smaller in front), 100% bars
   (each series' share) or lines (one color per series; the default for mean, min...), and
   cumulative (each interval adds up the ones before). They stay for `.` and `g.` until rustydata quits.
 - **Regex**: `;` adds a column with the part of the cursor column matching a regex, `z;` one column per capture
