@@ -1,0 +1,70 @@
+# Decoding: base64, PowerShell -EncodedCommand, hex, URL encoding, key=value pairs; entropy.
+# Load it with zL (or `plugins: [decode]` in config.yaml). The functions are DuckDB macros:
+# usable in any expression (=, X), the function palette and the commands below.
+name: decode
+description: base64, PowerShell -enc, hex and URL decoding, key=value pairs, entropy
+macros:
+  - name: b64_text
+    args: [s]
+    sql: try(decode(from_base64(trim(s))))
+    help: base64 to text (NULL when it is not base64 of text)
+  - name: b64_utf16
+    args: [s]
+    # UTF-16LE (PowerShell) of ASCII text: every other byte is 0
+    sql: replace(try(decode(from_base64(trim(s)))), chr(0), '')
+    help: base64 of UTF-16LE text (PowerShell -EncodedCommand) to text
+  - name: powershell_enc
+    args: [s]
+    sql: |-
+      b64_utf16(nullif(regexp_extract(s, '(?i)\s-e(?:n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})', 1), ''))
+    help: the decoded -EncodedCommand (-enc, -e...) of a PowerShell command line
+  - name: hex_text
+    args: [s]
+    sql: try(decode(unhex(nullif(regexp_replace(s, '^0x|[^0-9A-Fa-f]', '', 'g'), ''))))
+    help: hex (0x..., with or without spaces) to text
+  - name: url_text
+    args: [s]
+    sql: try(url_decode(s))
+    help: URL decoding (%20, +...)
+  - name: b64_strings
+    args: [s]
+    sql: regexp_extract_all(s, '[A-Za-z0-9+/]{20,}={0,2}')
+    help: the base64-looking strings (20 characters or more) in a text
+  - name: kv_json
+    args: [s]
+    sql: |-
+      to_json(map(
+        list_transform(regexp_extract_all(s, '([A-Za-z_][\w.-]*)=("[^"]*"|\S*)'), lambda x: split_part(x, '=', 1)),
+        list_transform(regexp_extract_all(s, '([A-Za-z_][\w.-]*)=("[^"]*"|\S*)'), lambda x: trim(substr(x, strpos(x, '=') + 1), '"'))))
+    help: key=value pairs (values may be "quoted") as a JSON object, to expand with (
+  - name: entropy
+    args: [s]
+    sql: |-
+      CASE WHEN length(s) > 0 THEN -list_sum(list_transform(list_distinct(string_split(s, '')),
+        lambda c: (length(s) - length(replace(s, c, ''))) / length(s) * log2((length(s) - length(replace(s, c, ''))) / length(s)))) END
+    help: Shannon entropy in bits per character (random-looking text is above about 4)
+commands:
+  - name: decode-base64
+    help: add a column with this column decoded from base64
+    column: b64_text({col})
+    title: "{colname}_b64"
+  - name: decode-powershell
+    help: add a column with the decoded -EncodedCommand of this PowerShell command line
+    column: powershell_enc({col})
+    title: "{colname}_ps"
+  - name: decode-hex
+    help: add a column with this column decoded from hex
+    column: hex_text({col})
+    title: "{colname}_hex"
+  - name: decode-url
+    help: add a column with this column URL-decoded
+    column: url_text({col})
+    title: "{colname}_url"
+  - name: parse-key-values
+    help: add a JSON column with the key=value pairs of this column (expand it with ()
+    column: kv_json({col})
+    title: "{colname}_kv"
+  - name: add-entropy
+    help: add a column with the entropy of this column (random-looking values score high)
+    column: round(entropy(CAST({col} AS VARCHAR)), 2)
+    title: "{colname}_entropy"

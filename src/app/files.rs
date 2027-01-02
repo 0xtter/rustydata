@@ -88,6 +88,10 @@ impl<B: Backend> App<B> {
         if loader::extension(path) == "sql" {
             return self.open_script(path);
         }
+        // a plugin format: by -f, else by the file's name
+        if path != "-" && let Some(rel) = self.plugin_format(path, self.opts.filetype.as_deref()) {
+            return self.open_rel(loader::title_of(path), rel, RelKind::Data, vec![], false);
+        }
         let mut opts = self.opts.clone();
         if let Some(o) = reader_opts.map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) {
             opts.reader_opts = Some(match &opts.reader_opts {

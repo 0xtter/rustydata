@@ -19,6 +19,11 @@ pub(super) fn value_sql(v: &str, ty: &str) -> String {
 impl<B: Backend> App<B> {
     /// Adds a column computed by `e`, after the cursor column.
     pub(super) fn add_col_expr(&mut self, typed: String) -> Res<()> {
+        self.add_col_named(typed, None)
+    }
+
+    /// A column computed by `typed`, named `name` (else by the expression itself).
+    pub(super) fn add_col_named(&mut self, typed: String, name: Option<String>) -> Res<()> {
         let t = self.t();
         // Columns can be named as they are shown (renamed, typed or computed ones too).
         let e = resolve_names(&self.db.conn, &self.sh().cols, &typed);
@@ -44,11 +49,11 @@ impl<B: Backend> App<B> {
             let sql = format!("SELECT count(*) FROM (SELECT ({e}) FROM (SELECT * FROM {t} LIMIT {sample}))");
             let got: i64 = self.db.conn.query_row(&sql, [], |r| r.get(0)).map_err(err)?;
             if got != sample {
-                return self.unnest_into_sheet(&typed, &e);
+                return self.unnest_into_sheet(name.as_deref().unwrap_or(&typed), &e);
             }
         }
         let at = self.ci().map(|i| i + 1).unwrap_or(self.sh().cols.len());
-        let mut name = typed.clone();
+        let mut name = name.unwrap_or(typed);
         while self.sh().cols.iter().any(|c| c.name.eq_ignore_ascii_case(&name)) {
             name.push('_');
         }

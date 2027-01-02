@@ -19,7 +19,7 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 | ![Rows over time by status](docs/screenshots/over-time.svg) Rows over time, one color per value (`.`) | ![Lines per region](docs/screenshots/lines.svg) A sum per week, one line per region (`z.`) |
 | ![Bars per product](docs/screenshots/bars.svg) Aggregators per value of a key (`.`) | ![Distribution](docs/screenshots/distribution.svg) The distribution of a column (`.`) |
 | ![Graph settings](docs/screenshots/settings.svg) The graph settings (`z.`) | ![An SQL query](docs/screenshots/sql.svg) Any SQL on the sheets (`X`) |
-| ![One series picked](docs/screenshots/picked.svg) Overlaid bars, one series picked (`Tab`), zoomed in (`+`) | |
+| ![One series picked](docs/screenshots/picked.svg) Overlaid bars, one series picked (`Tab`), zoomed in (`+`) | ![Categories](docs/screenshots/categories.svg) Rows in categories, each in its color (`b`) |
 
 ## Building
 
@@ -111,6 +111,14 @@ A keyboard-driven terminal spreadsheet in Rust, built on DuckDB.
 - **Dates and formats**: `@` makes a column date and time (`YYYY-mm-dd hh:MM:ss`); `zf` sets a
   display format (strftime for dates, printf for numbers). Sorting, filters and saved files use the
   real values.
+- **Time zones**: `zT` picks the time zone times are shown in (from the list of zones; DuckDB's icu
+  extension is installed once for it). It applies to times with a zone (`TIMESTAMPTZ`: Windows events,
+  access logs...); `z@` makes a column such a time, a time without a zone taken as UTC (one with an
+  offset, `+02:00`, keeps it). `--timezone` or `timezone:` in config.yaml sets it at start.
+- **Categories**: `b` puts the cursor row in a category, `gb` the selected rows: pick one from the list
+  or type a new name (`(none)` takes them out). Each category has its color, in the left margin and in
+  the `category` column the first use adds (a real column: `F` counts them, `z|` selects them, saving
+  keeps them; `U` undoes).
 - **Freeze**: `'` adds a frozen copy of the cursor column (its values computed once and stored, so
   they are not recomputed on every screen and can be edited), `z'` replaces the column by its frozen
   values. Cells whose expression fails are left empty.
@@ -184,6 +192,65 @@ Its functions can then be used in `=` columns, `z|` conditions and `X` queries.
   it but was built for 2.0.0, so DuckDB refuses it until its author rebuilds it.
 - **Colors** are the 16 ANSI colors only, so your terminal theme (Catppuccin, Gruvbox...) applies as is.
 
+## Plugins
+
+rustydata is a viewer: what a field needs on top (decoding, indicators, log parsers...) comes as
+plugins. A plugin is a YAML file of DuckDB macros (functions and table functions), commands that use
+them, and file formats. Three come with rustydata, loaded only when asked for:
+
+- **decode**: base64 (`b64_text`), PowerShell `-EncodedCommand` (`powershell_enc`, UTF-16), hex,
+  URL decoding, `key=value` pairs to JSON (`kv_json`, then `(` expands it), Shannon `entropy`.
+- **ioc**: extract IPv4s, domains, URLs (also defanged `hxxp`, `[.]`), MD5/SHA-1/SHA-256 hashes,
+  emails (each a list column, `zM` makes rows); select the rows matching an IOC list (a text file,
+  one per line, `#` comments; equal to, or containing, one of them), private or public IPs, a CIDR
+  range (`in_cidr`).
+- **logs**: file formats, opened by the file's name (`auth.log.2.gz`, `access.log`, `pfirewall.log`...)
+  or `-f NAME`, or Ext > Plugins > logs > open as: `syslog`, `authlog` (sshd, sudo, PAM: event, user,
+  source IP), `journal` (`journalctl -o json`), `auditd`, `access-log` (Apache/nginx), `evtx-json`
+  (Windows event logs as JSON lines from `evtx_dump -o jsonl`: event id, user, IP, logon type,
+  process, command line), `pfirewall` (Windows Firewall), `iptables` (ufw), `filterlog` (pfSense),
+  `kv-log` (FortiGate and other `key=value` logs), `lines` (any text, one row per line). Each is a
+  table macro too: `X` then `FROM read_authlog('/var/log/auth.log*')`.
+
+Load one with `zL` (a list of the bundled ones and of `~/.config/rustydata/plugins/*.yaml`, or a
+file), `-p NAME` on the command line, or `plugins: [logs, ioc]` in config.yaml. Its commands are in
+the command palette (`Space`) and in Ext > Plugins; its functions in the function palette
+(`Shift+Space`) and in any expression (`=`, `z|`, `X`). Saved `.sql` sessions create the macros again.
+
+Writing one (`~/.config/rustydata/plugins/mine.yaml`, then `zL` or `plugins: [mine]`):
+
+```yaml
+name: mine
+description: what it is for
+macros:                          # CREATE OR REPLACE MACRO name(args) AS sql (or AS TABLE table)
+  - name: shout
+    args: [s]
+    sql: upper(s) || '!'
+    help: shown in the function palette
+  - name: read_mylog
+    args: [path]
+    table: SELECT * FROM read_csv(path, delim = '|', header = false)
+commands:                        # one action each: column, select, open or run
+  - name: shout-col
+    key: zK                      # optional; keys of built-in commands are left out
+    help: add a column with this column shouted
+    column: shout({col})         # a new column, named by title
+    title: "{colname}_shout"
+  - name: select-value
+    ask: ["value: "]             # answers: {1}, {2}... (as SQL strings)
+    select: "{col} = {1}"        # select the rows where it holds
+  - name: same-value
+    open: "SELECT * FROM {table} WHERE {col} = {value}"   # a query, as a new sheet
+formats:
+  - name: mylog
+    macro: read_mylog            # a table macro called with the path
+    files: ["*.mylog", "mylog.*"]
+```
+
+In commands, `{col}` is the cursor column (as SQL), `{colname}` its name, `{table}` the sheet,
+`{value}` the cursor cell. A file whose extension a built-in reader knows (csv, json...) opens with a
+format only when the pattern names that extension (`*.evtx.json`).
+
 ## Configuration
 
 `~/.config/rustydata/config.yaml` (or `$XDG_CONFIG_HOME/rustydata/config.yaml`); every setting is optional and
@@ -198,6 +265,8 @@ sql:                    # statements run at start, after init.sql
 keys:                   # your keys: key: command name (^H lists the names)
   "^F": search-all
   gx: function-palette
+plugins: [logs, ioc]     # loaded at start (-p): bundled ones, files, or NAME.yaml in ~/.config/rustydata/plugins/
+timezone: Europe/Paris  # times with a zone are shown in it (--timezone, zT)
 ```
 
 Keys are written as rustydata names them: `^F` (Ctrl), `M-x` (Alt), `S-Space`, `F5`, and `g`/`z` prefixes
@@ -268,6 +337,7 @@ flowchart LR
   it returns the SQL DuckDB should read (a format DuckDB cannot read can create a table itself and return its name).
 - `src/engine.rs`: sheet tables, columns as SQL expressions, row fetching.
 - `src/svg.rs`: a screen as an SVG image (graphs saved with `s`, the README screenshots).
+- `src/plugin.rs`: plugin files (YAML: macros, commands, formats); `plugins/`: the bundled ones.
 - `src/app/`: the terminal app, one file per topic:
   - `mod.rs`: the `App` state, main loop, key handling
   - `commands.rs`: the command table (keys, name, help, works on a view or not); `menu.rs`: the menu
@@ -283,6 +353,7 @@ flowchart LR
     pivot, melt, join, unfurl, functions
   - `sql.rs`: `X` and extensions; `sqlparse.rs`: column names in user SQL (DuckDB's parser);
     `files.rs`: open, save, directories, `.sql` scripts; `clipboard.rs`; `theme.rs`: colors and glyphs
+  - `plugins.rs`: loading plugins, their commands and formats; categories of rows; the time zone
 - `src/tests/`: end-to-end tests driving the app with keystrokes in a headless terminal, by topic.
 
 ## Tests

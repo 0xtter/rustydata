@@ -1,0 +1,179 @@
+# Log formats: Linux (syslog, auth.log, journalctl JSON, auditd), web servers (access logs),
+# Windows (event logs exported as JSON lines by evtx_dump, firewall log), firewalls (iptables/ufw,
+# pfSense filterlog, key=value logs such as FortiGate). Each is a table macro: `FROM read_syslog('f')`
+# in any query, and the files named like `files` open with it (also .gz). Another name:
+# `rustydata -f syslog file`, or Ext > Plugins > logs > open as...
+# Times: as written in the file (syslog has no year: this year; no time zone: the host's), or a
+# time with a zone (TIMESTAMPTZ) when the log gives one: those follow the time zone set with zT.
+name: logs
+description: log parsers for Linux, web servers, Windows and firewalls
+macros:
+  - name: read_lines
+    args: [path]
+    table: |-
+      SELECT row_number() OVER () AS line_no, line
+      FROM read_csv(path, columns = {'line': 'VARCHAR'}, header = false, delim = chr(0), quote = '', escape = '', auto_detect = false)
+    help: a text file as its lines
+  - name: kv_json
+    args: [s]
+    sql: |-
+      to_json(map(
+        list_transform(regexp_extract_all(s, '([A-Za-z_][\w.-]*)=("[^"]*"|\S*)'), lambda x: split_part(x, '=', 1)),
+        list_transform(regexp_extract_all(s, '([A-Za-z_][\w.-]*)=("[^"]*"|\S*)'), lambda x: trim(substr(x, strpos(x, '=') + 1), '"'))))
+    help: key=value pairs (values may be "quoted") as a JSON object
+  - name: read_syslog
+    args: [path]
+    table: |-
+      WITH p AS (
+        SELECT line_no, line, regexp_extract(line,
+          '^(\w{3}\s+\d{1,2}\s\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\S*)\s+(\S+)\s+([^:\[\s]+)(?:\[(\d+)\])?:\s?(.*)$',
+          ['ts', 'host', 'program', 'pid', 'message']) AS m
+        FROM read_lines(path))
+      SELECT coalesce(try_strptime(CAST(year(current_date) AS VARCHAR) || ' ' || regexp_replace(m.ts, '\s+', ' ', 'g'), '%Y %b %d %H:%M:%S'),
+                      try_cast(m.ts AS TIMESTAMP)) AS time,
+        nullif(m.host, '') AS host, nullif(m.program, '') AS program, try_cast(nullif(m.pid, '') AS INTEGER) AS pid,
+        CASE WHEN m.ts = '' THEN line ELSE m.message END AS message, line_no
+      FROM p
+    help: "syslog lines (RFC 3164 or ISO times): time, host, program, pid, message"
+  - name: read_authlog
+    args: [path]
+    table: |-
+      SELECT time, host, program, pid,
+        nullif(regexp_extract(message, '(Accepted|Failed|Invalid user|session opened|session closed|Disconnected|Connection closed|authentication failure|COMMAND)', 1), '') AS event,
+        coalesce(nullif(regexp_extract(message, ' for (?:invalid user )?(\S+) from ', 1), ''), nullif(regexp_extract(message, 'Invalid user (\S+)', 1), ''),
+                 nullif(regexp_extract(message, 'for user (\S+)', 1), ''), nullif(regexp_extract(message, '^\s*(\S+) : ', 1), '')) AS user,
+        nullif(regexp_extract(message, '(?:from|rhost=) ?(\d+\.\d+\.\d+\.\d+|[0-9a-fA-F]*:[0-9a-fA-F:]+)', 1), '') AS src_ip,
+        try_cast(nullif(regexp_extract(message, ' port (\d+)', 1), '') AS INTEGER) AS src_port,
+        nullif(regexp_extract(message, '^(?:Accepted|Failed) (\S+)', 1), '') AS method,
+        nullif(regexp_extract(message, 'COMMAND=(.*)$', 1), '') AS command,
+        message, line_no
+      FROM read_syslog(path)
+    help: "auth.log / secure (sshd, sudo, PAM): event, user, source IP and port, method, sudo command"
+  - name: read_journal
+    args: [path]
+    table: |-
+      SELECT to_timestamp(try_cast(json->>'$.__REALTIME_TIMESTAMP' AS BIGINT) / 1000000) AS time,
+        json->>'$._HOSTNAME' AS host, coalesce(json->>'$.SYSLOG_IDENTIFIER', json->>'$._COMM') AS program,
+        try_cast(json->>'$._PID' AS INTEGER) AS pid, try_cast(json->>'$.PRIORITY' AS INTEGER) AS priority,
+        json->>'$._SYSTEMD_UNIT' AS unit, try_cast(json->>'$._UID' AS INTEGER) AS uid, json->>'$.MESSAGE' AS message, json AS fields
+      FROM read_json_objects(path, format = 'newline_delimited')
+    help: "journalctl -o json output: time, host, program, pid, priority, unit, uid, message"
+  - name: read_auditd
+    args: [path]
+    table: |-
+      SELECT to_timestamp(try_cast(regexp_extract(line, 'audit\((\d+\.\d+):', 1) AS DOUBLE)) AS time,
+        try_cast(nullif(regexp_extract(line, 'audit\(\d+\.\d+:(\d+)\)', 1), '') AS BIGINT) AS event,
+        nullif(regexp_extract(line, '^type=(\S+)', 1), '') AS type,
+        kv_json(regexp_replace(line, '^.*?\):\s*', '')) AS fields, line_no
+      FROM read_lines(path)
+    help: "Linux audit log (audit.log): time, event serial, type, fields (JSON; expand with ()"
+  - name: read_access_log
+    args: [path]
+    table: |-
+      WITH p AS (
+        SELECT line_no, line, regexp_extract(line,
+          '^(\S+) \S+ (\S+) \[([^\]]+)\] "(\S*) ?(\S*) ?([^"]*)" (\d{3}|-) (\d+|-)(?: "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)")?',
+          ['ip', 'user', 'ts', 'method', 'path', 'protocol', 'status', 'bytes', 'referer', 'agent']) AS m
+        FROM read_lines(path))
+      SELECT try_strptime(m.ts, '%d/%b/%Y:%H:%M:%S %z') AS time, nullif(m.ip, '') AS client, nullif(nullif(m.user, '-'), '') AS user,
+        nullif(m.method, '') AS method, nullif(m.path, '') AS path, nullif(m.protocol, '') AS protocol,
+        try_cast(m.status AS INTEGER) AS status, try_cast(m.bytes AS BIGINT) AS bytes,
+        nullif(nullif(m.referer, '-'), '') AS referer, nullif(m.agent, '') AS user_agent,
+        CASE WHEN m.ip = '' THEN line END AS unparsed, line_no
+      FROM p
+    help: Apache / nginx access logs (common and combined formats)
+  - name: read_evtx_json
+    args: [path]
+    table: |-
+      WITH e AS (SELECT coalesce(json->'$.Event', json) AS e FROM read_json_objects(path, format = 'newline_delimited'))
+      SELECT try_cast(e->>'$.System.TimeCreated."#attributes".SystemTime' AS TIMESTAMPTZ) AS time,
+        try_cast(coalesce(e->>'$.System.EventID."#text"', e->>'$.System.EventID') AS INTEGER) AS event_id,
+        e->>'$.System.Channel' AS channel, e->>'$.System.Computer' AS computer,
+        e->>'$.System.Provider."#attributes".Name' AS provider,
+        try_cast(e->>'$.System.EventRecordID' AS BIGINT) AS record_id, try_cast(e->>'$.System.Level' AS INTEGER) AS level,
+        e->>'$.System.Security."#attributes".UserID' AS user_sid,
+        coalesce(e->>'$.EventData.TargetUserName', e->>'$.EventData.SubjectUserName', e->>'$.EventData.User') AS user,
+        coalesce(e->>'$.EventData.IpAddress', e->>'$.EventData.SourceAddress', e->>'$.EventData.SourceIp') AS ip,
+        try_cast(e->>'$.EventData.LogonType' AS INTEGER) AS logon_type,
+        coalesce(e->>'$.EventData.Image', e->>'$.EventData.NewProcessName', e->>'$.EventData.ProcessName') AS image,
+        e->>'$.EventData.CommandLine' AS command_line,
+        coalesce(e->'$.EventData', e->'$.UserData') AS data
+      FROM e
+    help: "Windows event logs as JSON lines (evtx_dump -o jsonl): time, event id, channel, computer, user, IP, process"
+  - name: read_pfirewall
+    args: [path]
+    table: |-
+      WITH l AS (SELECT line_no, string_split(trim(line), ' ') AS f FROM read_lines(path) WHERE trim(line) <> '' AND NOT starts_with(line, '#'))
+      SELECT try_strptime(f[1] || ' ' || f[2], '%Y-%m-%d %H:%M:%S') AS time, f[3] AS action, f[4] AS protocol,
+        f[5] AS src_ip, f[6] AS dst_ip, try_cast(f[7] AS INTEGER) AS src_port, try_cast(f[8] AS INTEGER) AS dst_port,
+        try_cast(f[9] AS INTEGER) AS size, nullif(f[10], '-') AS tcp_flags, nullif(f[16], '-') AS info, f[17] AS direction,
+        try_cast(f[18] AS INTEGER) AS pid, line_no
+      FROM l
+    help: "Windows Firewall log (pfirewall.log): action, protocol, addresses and ports, direction"
+  - name: read_iptables
+    args: [path]
+    table: |-
+      SELECT time, host,
+        coalesce(nullif(regexp_extract(message, '\[UFW (\w+)\]', 1), ''), nullif(regexp_extract(message, '^(?:\[[\d. ]+\]\s*)?(\S+?)[: ]+IN=', 1), '')) AS action,
+        nullif(regexp_extract(message, 'IN=(\S*)', 1), '') AS in_if, nullif(regexp_extract(message, 'OUT=(\S*)', 1), '') AS out_if,
+        nullif(regexp_extract(message, 'SRC=(\S+)', 1), '') AS src_ip, nullif(regexp_extract(message, 'DST=(\S+)', 1), '') AS dst_ip,
+        nullif(regexp_extract(message, 'PROTO=(\S+)', 1), '') AS protocol,
+        try_cast(nullif(regexp_extract(message, 'SPT=(\d+)', 1), '') AS INTEGER) AS src_port,
+        try_cast(nullif(regexp_extract(message, 'DPT=(\d+)', 1), '') AS INTEGER) AS dst_port,
+        try_cast(nullif(regexp_extract(message, 'LEN=(\d+)', 1), '') AS INTEGER) AS length, message, line_no
+      FROM read_syslog(path)
+      WHERE message LIKE '%SRC=%'
+    help: "iptables / ufw logs (kern.log, ufw.log): action, interfaces, addresses, protocol, ports"
+  - name: read_filterlog
+    args: [path]
+    table: |-
+      SELECT time, host, f[5] AS interface, f[7] AS action, f[8] AS direction, f[17] AS protocol,
+        f[19] AS src_ip, f[20] AS dst_ip, try_cast(f[21] AS INTEGER) AS src_port, try_cast(f[22] AS INTEGER) AS dst_port,
+        message, line_no
+      FROM (SELECT *, string_split(message, ',') AS f FROM read_syslog(path) WHERE program = 'filterlog')
+    help: "pfSense / OPNsense filterlog (IPv4): interface, action, direction, protocol, addresses, ports"
+  - name: read_kv_log
+    args: [path]
+    table: |-
+      WITH k AS (SELECT line_no, line, kv_json(line) AS j FROM read_lines(path))
+      SELECT coalesce(try_strptime((j->>'date') || ' ' || (j->>'time'), '%Y-%m-%d %H:%M:%S'),
+                      to_timestamp(try_cast(j->>'eventtime' AS BIGINT) / 1000000000)::TIMESTAMP) AS time,
+        coalesce(j->>'devname', j->>'host') AS device, j->>'action' AS action,
+        coalesce(j->>'srcip', j->>'src') AS src_ip, coalesce(j->>'dstip', j->>'dst') AS dst_ip,
+        try_cast(coalesce(j->>'srcport', j->>'spt') AS INTEGER) AS src_port, try_cast(coalesce(j->>'dstport', j->>'dpt') AS INTEGER) AS dst_port,
+        coalesce(j->>'service', j->>'proto') AS service, j AS fields, line_no
+      FROM k
+    help: "key=value logs (FortiGate and others): time, device, action, addresses, ports, all fields (JSON)"
+formats:
+  - name: lines
+    macro: read_lines
+  - name: syslog
+    macro: read_syslog
+    files: ["syslog", "syslog.*", "messages", "messages.*", "*.syslog", "daemon.log*", "kern.log*", "user.log*"]
+  - name: authlog
+    macro: read_authlog
+    files: ["auth.log*", "secure", "secure-*", "secure.*"]
+  - name: journal
+    macro: read_journal
+    files: ["*.journal.json*", "journal*.json*"]
+  - name: auditd
+    macro: read_auditd
+    files: ["audit.log*"]
+  - name: access-log
+    macro: read_access_log
+    files: ["access.log*", "access_log*", "*-access.log*", "*_access.log*", "*.access.log*", "ssl_access_log*"]
+  - name: evtx-json
+    macro: read_evtx_json
+    files: ["*.evtx.json*", "*.evtx.jsonl*", "*evtx*.jsonl*"]
+  - name: pfirewall
+    macro: read_pfirewall
+    files: ["pfirewall.log*"]
+  - name: iptables
+    macro: read_iptables
+    files: ["ufw.log*", "iptables.log*"]
+  - name: filterlog
+    macro: read_filterlog
+    files: ["filter.log*", "filterlog*"]
+  - name: kv-log
+    macro: read_kv_log
+    files: ["*fortigate*.log*", "*fortinet*.log*"]

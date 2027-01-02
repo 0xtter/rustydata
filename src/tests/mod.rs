@@ -5,6 +5,7 @@ mod derived;
 mod editing;
 mod files_sql;
 mod selection;
+mod plugins;
 mod shots;
 mod ui;
 

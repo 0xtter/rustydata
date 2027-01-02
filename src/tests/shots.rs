@@ -78,6 +78,7 @@ fn readme_screenshots() {
         ("bars", "sum and mean of amount per product (! on product, + mean, .)", &["product", "!", "amount"], &["+", "sum", "Enter", "+", "mean", "Enter", ".", "j", "j"], false),
         ("distribution", "distribution of a column (.)", &["amount"], &[".", "j", "j", "j"], false),
         ("columns", "the columns and their statistics (C)", &[], &["C"], false),
+        ("categories", "rows put in categories, each in its color (b, gb)", &[], &["b", "suspicious", "Enter", "j", "j", "b", "benign", "Enter", "j", "b", "suspicious", "Enter", "j", "j", "j", "b", "escalated", "Enter", "j", "b", "benign", "Enter", "j", "j"], false),
         ("sql", "any SQL on the sheets (X)", &[], &["X", "SELECT region, product, count(*) AS orders, round(sum(amount), 2) AS total FROM orders GROUP BY ALL ORDER BY total DESC", "Enter"], false),
     ];
     for (name, title, setup, keys, open) in scenes {

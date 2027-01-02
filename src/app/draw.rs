@@ -169,6 +169,8 @@ impl<B: Backend> App<B> {
         let body = self.body();
         let g = self.glyphs;
         let mut fetch_err = None;
+        // categories found in the data take the next colors
+        let mut cats = self.categories.clone();
         // Table: header on row 1, rows from row 2.
         // Column 0 is a gutter marking the cursor and selected rows.
         if let Some(s) = self.sheets.last_mut() {
@@ -199,6 +201,8 @@ impl<B: Backend> App<B> {
             self.geo.rows.clear();
             let vis = s.vis();
             let nkeys = s.nkeys();
+            // the categories (b): a colored mark in the gutter, the category cell in its color
+            let cat_j = vis.iter().position(|&i| s.cols[i].name == plugins::CATEGORY && matches!(s.cols[i].src, Src::Base(_)));
             // Lines of every placed cell of row r (one line unless multiline).
             let lines_of = |s: &Sheet, r: u64| -> Option<Vec<Vec<String>>> {
                 let cache = s.cache.as_ref()?;
@@ -253,6 +257,11 @@ impl<B: Backend> App<B> {
                 let hgt = height(&cells).min(body - y);
                 self.geo.rows.push((y as u16 + 2, hgt as u16, r));
                 let on_cursor = r == s.cur_row;
+                let cat = cat_j.and_then(|j| s.cache.as_ref()?.rows.get((r - s.cache.as_ref()?.start) as usize)?.cells[j].clone());
+                if let Some(c) = cat.as_ref().filter(|c| !cats.contains(c)) {
+                    cats.push(c.clone());
+                }
+                let cat_color = cat.as_deref().map(|c| plugins::category_color(&cats, c));
                 let line = if on_cursor { theme::cursor_row() } else { Style::new() };
                 for k in 0..hgt {
                     let sy = (y + k) as u16 + 2;
@@ -263,6 +272,8 @@ impl<B: Backend> App<B> {
                         ops.push((0, sy, g.sel.into(), line.patch(theme::selected())));
                     } else if k == 0 && on_cursor {
                         ops.push((0, sy, g.cur.into(), line.patch(theme::keys())));
+                    } else if let Some(color) = cat_color.filter(|_| k == 0) {
+                        ops.push((0, sy, if g.hline == "-" { "|" } else { "▌" }.into(), line.patch(Style::new().fg(color))));
                     }
                     for (&(j, x, cw), lines) in placed.iter().zip(&cells) {
                         let c = &s.cols[vis[j]];
@@ -279,6 +290,9 @@ impl<B: Backend> App<B> {
                         };
                         if sel {
                             st = st.patch(theme::selected());
+                        }
+                        if let Some(color) = cat_color.filter(|_| Some(j) == cat_j) {
+                            st = st.patch(Style::new().fg(Color::Black).bg(color));
                         }
                         st = line.patch(st);
                         if on_cursor && j == s.cur_col {
@@ -301,6 +315,7 @@ impl<B: Backend> App<B> {
         if let Some(e) = fetch_err {
             self.error(e);
         }
+        self.categories = cats;
     }
 
     /// The menu bar on row 0; returns where each category starts.
@@ -350,6 +365,8 @@ impl<B: Backend> App<B> {
                     MenuAct::Cmd(cmd) => format!("{cmd}  [{}]", it.keys),
                     MenuAct::Functions(_) => "open the functions sheet: Enter on a function adds it as a column".into(),
                     MenuAct::UseFunction { name, ty, .. } => format!("{ty} function {name}: Enter uses it on the cursor column"),
+                    MenuAct::Plugin(p, c) => self.plugins.get(*p).and_then(|pl| pl.commands.get(*c)).map_or(String::new(), |c| c.help.clone()),
+                    MenuAct::OpenAs(m) => format!("asks a file and opens it with {m}"),
                 },
                 None => String::new(),
             };
@@ -517,14 +534,27 @@ impl<B: Backend> App<B> {
     }
 
     /// `pick` with item `sel` chosen at first.
-    pub(super) fn pick_from(&mut self, label: &str, items: &[String], mut sel: usize) -> Option<usize> {
+    pub(super) fn pick_from(&mut self, label: &str, items: &[String], sel: usize) -> Option<usize> {
+        self.pick_list(label, items, sel, false).map(|r| r.unwrap_or(0))
+    }
+
+    /// `pick`, or typed text that is not one of `items` (offered first, as "new: ...").
+    pub(super) fn pick_or_type(&mut self, label: &str, items: &[String]) -> Option<String> {
+        self.pick_list(label, items, 0, true).map(|r| r.map(|i| items[i].clone()).unwrap_or_else(|t| t))
+    }
+
+    /// Ok(index) of the chosen item; with `free`, Err(the typed text) for a new one.
+    fn pick_list(&mut self, label: &str, items: &[String], mut sel: usize, free: bool) -> Option<Result<usize, String>> {
         let mut q = Line::new("");
         let result = loop {
-            let hits = line::ranked(items, &q.string(), false);
+            let typed = q.string();
+            let new = free && !typed.trim().is_empty() && !items.iter().any(|i| *i == typed.trim());
+            let hits: Vec<Option<usize>> = new.then_some(None).into_iter().chain(line::ranked(items, &typed, false).into_iter().map(Some)).collect();
             sel = sel.min(hits.len().saturating_sub(1));
             self.prompt_line = Some((label.to_string(), q.string(), q.byte_pos()));
             let title = format!("{}/{} · ↑↓ choose · Enter run · Esc close", hits.len(), items.len());
-            self.prompt_popup = Some(Popup { title, items: hits.iter().map(|&i| items[i].clone()).collect(), sel });
+            let shown = hits.iter().map(|h| h.map_or_else(|| format!("new: {}", typed.trim()), |i| items[i].clone())).collect();
+            self.prompt_popup = Some(Popup { title, items: shown, sel });
             self.draw();
             let k = match self.next_event() {
                 Ev::Event(Event::Key(k)) if k.kind == KeyEventKind::Press => k,
@@ -538,7 +568,7 @@ impl<B: Backend> App<B> {
             };
             let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
             match k.code {
-                KeyCode::Enter => break hits.get(sel).copied(),
+                KeyCode::Enter => break hits.get(sel).map(|h| h.ok_or_else(|| typed.trim().to_string())),
                 KeyCode::Esc => break None,
                 KeyCode::Char('c' | 'g') if ctrl => break None,
                 // Up goes up the list, away from the best match next to the prompt

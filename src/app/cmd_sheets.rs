@@ -122,20 +122,37 @@ impl<B: Backend> App<B> {
             }
             "load-extension" => self.open_extensions(None)?,
             "command-palette" => {
-                let width = COMMANDS.iter().map(|c| c.name.len()).max().unwrap_or(0);
-                let items: Vec<String> = COMMANDS.iter().map(|c| format!("{:<width$}  {}  [{}]", c.name, c.help, c.keys)).collect();
+                // the built-in commands, then those of the plugins
+                let plugin_cmds: Vec<(usize, usize, String, String, String)> = self
+                    .plugins
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(p, pl)| pl.commands.iter().enumerate().map(move |(c, cmd)| (p, c, cmd.name.clone(), format!("{} (plugin {})", cmd.help, pl.name), cmd.key.clone().unwrap_or_default())))
+                    .collect();
+                let width = COMMANDS.iter().map(|c| c.name.len()).chain(plugin_cmds.iter().map(|c| c.2.len())).max().unwrap_or(0);
+                let items: Vec<String> = COMMANDS
+                    .iter()
+                    .map(|c| format!("{:<width$}  {}  [{}]", c.name, c.help, c.keys))
+                    .chain(plugin_cmds.iter().map(|c| format!("{:<width$}  {}  [{}]", c.2, c.3, c.4)))
+                    .collect();
                 if let Some(i) = self.pick("command: ", &items) {
-                    let name = COMMANDS[i].name;
-                    if name != "command-palette" {
-                        self.exec(name)?;
+                    match COMMANDS.get(i) {
+                        Some(c) if c.name != "command-palette" => self.exec(c.name)?,
+                        Some(_) => {}
+                        None => {
+                            let (p, c) = (plugin_cmds[i - COMMANDS.len()].0, plugin_cmds[i - COMMANDS.len()].1);
+                            self.run_plugin(p, c);
+                        }
                     }
                 }
             }
+            "set-timezone" => self.set_timezone()?,
+            "load-plugin" => self.load_plugin_form()?,
             "function-palette" => {
                 let sql = "SELECT function_name, function_type, bool_or(coalesce(len(parameters), 0) > 0), \
-                             coalesce(max(description), ''), coalesce(max(extension_name), '') \
+                             coalesce(max(description), max(comment), ''), coalesce(max(extension_name), '') \
                            FROM duckdb_functions() \
-                           WHERE database_name = 'system' AND schema_name = 'main' \
+                           WHERE database_name IN ('system', current_database()) AND schema_name = 'main' \
                              AND function_type IN ('scalar', 'aggregate', 'macro', 'table', 'table_macro') \
                              AND NOT starts_with(function_name, '__') \
                            GROUP BY 1, 2 ORDER BY 1, 2";

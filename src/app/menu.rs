@@ -35,7 +35,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
             ),
             Sub(
                 "Type and format",
-                &[Cmd("type-int"), Cmd("type-float"), Cmd("type-currency"), Cmd("type-date"), Cmd("type-string"), Cmd("type-reset"), Cmd("set-format")],
+                &[Cmd("type-int"), Cmd("type-float"), Cmd("type-currency"), Cmd("type-date"), Cmd("type-date-utc"), Cmd("type-string"), Cmd("type-reset"), Cmd("set-format")],
             ),
             Sub("Width", &[Cmd("width-full"), Cmd("width-full-all"), Cmd("width-set")]),
             Sub("Aggregate", &[Cmd("add-aggregator"), Cmd("show-aggregate")]),
@@ -45,6 +45,7 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
         "Row",
         'r',
         &[
+            Sub("Category", &[Cmd("set-category"), Cmd("set-category-selected")]),
             Sub("Edit", &[Cmd("edit-cell"), Cmd("edit-selected"), Cmd("subst-regex"), Cmd("subst-regex-all"), Cmd("add-row"), Cmd("add-rows"), Cmd("delete-row"), Cmd("delete-selected")]),
             Sub(
                 "Clipboard",
@@ -92,10 +93,10 @@ pub const MENU: &[(&str, char, &[Entry])] = &[
             Sub("Summaries", &[Cmd("freq-col"), Cmd("freq-keys"), Cmd("describe"), Cmd("plot"), Cmd("plot-all"), Cmd("plot-opts")]),
             Sub("Reshape", &[Cmd("pivot"), Cmd("melt"), Cmd("unfurl-col"), Cmd("join")]),
             Sub("Open", &[Cmd("dive"), Cmd("dive-copy"), Cmd("dive-selected")]),
-            Sub("SQL", &[Cmd("sql"), Cmd("load-extension")]),
+            Sub("SQL", &[Cmd("sql"), Cmd("load-extension"), Cmd("load-plugin")]),
         ],
     ),
-    ("Sheet", 't', &[Cmd("toggle-multiline"), Cmd("columns-sheet"), Cmd("sheets-sheet"), Cmd("show-sql"), Cmd("undo"), Cmd("info")]),
+    ("Sheet", 't', &[Cmd("toggle-multiline"), Cmd("set-timezone"), Cmd("columns-sheet"), Cmd("sheets-sheet"), Cmd("show-sql"), Cmd("undo"), Cmd("info")]),
     ("Help", 'h', &[Cmd("command-palette"), Cmd("function-palette"), Cmd("help")]),
 ];
 
@@ -106,6 +107,10 @@ pub enum MenuAct {
     Functions(Option<String>),
     /// Use a function on the current sheet (`args`: it takes parameters).
     UseFunction { name: String, ty: String, args: bool },
+    /// Command `1` of loaded plugin `0`.
+    Plugin(usize, usize),
+    /// Open a file with a plugin format (its table macro).
+    OpenAs(String),
 }
 
 #[derive(Clone)]
@@ -221,6 +226,21 @@ impl<B: Backend> App<B> {
             let n = funcs.iter().map(|f| &f.name).collect::<std::collections::HashSet<_>>().len();
             nodes.push(MenuNode::Sub(format!("{ext} ({n})"), children));
         }
+        // plugins: their commands and file formats, then loading one
+        let mut plugins: Vec<MenuNode> = self
+            .plugins
+            .iter()
+            .enumerate()
+            .map(|(p, pl)| {
+                let cmds = pl.commands.iter().enumerate().map(|(c, cmd)| item(cmd.name.clone(), cmd.key.clone().unwrap_or_default(), MenuAct::Plugin(p, c)));
+                let opens = pl.formats.iter().map(|f| item(format!("open as {}", f.name), String::new(), MenuAct::OpenAs(f.macro_name.clone())));
+                let children: Vec<MenuNode> = cmds.chain(opens).collect();
+                MenuNode::Sub(format!("{} ({})", pl.name, children.len()), children)
+            })
+            .collect();
+        let (keys, _) = command_info("load-plugin");
+        plugins.push(item("load a plugin".into(), keys.into(), MenuAct::Cmd("load-plugin")));
+        nodes.push(MenuNode::Sub(format!("Plugins ({})", self.plugins.len()), plugins));
         let (keys, _) = command_info("load-extension");
         nodes.push(item("list and load extensions".into(), keys.into(), MenuAct::Cmd("load-extension")));
         nodes
@@ -309,6 +329,11 @@ impl<B: Backend> App<B> {
                 let res = match act {
                     MenuAct::Functions(ext) => self.open_functions(ext.as_deref()),
                     MenuAct::UseFunction { name, ty, args } => self.use_function(&name, &ty, args),
+                    MenuAct::Plugin(p, c) => {
+                        self.run_plugin(p, c);
+                        return;
+                    }
+                    MenuAct::OpenAs(m) => self.open_as(&m),
                     MenuAct::Cmd(_) => unreachable!(),
                 };
                 match res {

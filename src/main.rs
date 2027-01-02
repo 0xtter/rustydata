@@ -2,6 +2,7 @@ mod app;
 mod config;
 mod engine;
 mod loader;
+mod plugin;
 mod svg;
 #[cfg(test)]
 mod tests;
@@ -26,7 +27,7 @@ when piped.
 With no file, lists the current directory (Enter opens a file or folder).
 
 options:
-  -f, --filetype TYPE   loader to use: csv tsv json parquet xlsx duckdb sqlite
+  -f, --filetype TYPE   loader to use: csv tsv json parquet xlsx duckdb sqlite, or a plugin format
   -d, --delimiter C     csv delimiter (\\t for tab)
       --header 0|1      whether the csv has a header row
       --reader-opts S   extra DuckDB reader arguments, e.g. \"all_varchar=true\"
@@ -36,11 +37,15 @@ options:
                         such as ATTACH or SET runs before the files and queries
   -x, --extension NAME  install and load a DuckDB extension, core or community
                         (repeatable), e.g. -x netquack
+  -p, --plugin NAME     load a plugin (repeatable): decode, ioc, logs (bundled), a YAML file,
+                        or NAME.yaml in ~/.config/rustydata/plugins/; `-p logs` opens syslog,
+                        auth.log, access logs... by their names (or -f syslog)
+      --timezone ZONE   show times with a zone in ZONE (UTC, Europe/Paris...)
   -h, --help            this help; press ^H or F1 inside for the commands
 
 At start, ~/.config/rustydata/init.sql (or $XDG_CONFIG_HOME/rustydata/init.sql) is run
 if it exists: put LOAD, SET or ATTACH statements there. ~/.config/rustydata/config.yaml sets ascii, mouse,
-extensions, sql (statements to run at start) and keys (key: command name), e.g.
+extensions, sql (statements to run at start), keys (key: command name), plugins and timezone, e.g.
   keys:
     \"^F\": search-all
 
@@ -53,6 +58,8 @@ fn main() {
     let mut ascii = false;
     let mut mouse = true;
     let mut extensions = vec![];
+    let mut plugins: Vec<String> = vec![];
+    let mut timezone: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| args.next().unwrap_or_else(|| fail(&format!("{name} needs a value")));
@@ -74,6 +81,8 @@ fn main() {
             "--ascii" => ascii = true,
             "--no-mouse" => mouse = false,
             "-x" | "--extension" => extensions.push(val(&a)),
+            "-p" | "--plugin" => plugins.push(val(&a)),
+            "--timezone" => timezone = Some(val(&a)),
             "-q" | "--query" => sources.push(Source::Sql(val(&a))),
             f if f.starts_with('-') && f != "-" => fail(&format!("unknown option {f}")),
             f => sources.push(Source::File(f.to_string())),
@@ -141,7 +150,7 @@ fn main() {
     if let Some(dir) = state {
         app.load_history(dir.join("rustydata/history"));
     }
-    if let Some(init) = config_dir.map(|c| c.join("rustydata/init.sql")).filter(|p| p.exists()) {
+    if let Some(init) = config_dir.as_ref().map(|c| c.join("rustydata/init.sql")).filter(|p| p.exists()) {
         match std::fs::read_to_string(&init) {
             Ok(sql) if !sql.trim().is_empty() => {
                 if let Err(e) = app.run_init(&sql) {
@@ -159,6 +168,18 @@ fn main() {
         if let Err(e) = app.load_extension(x) {
             errors.push(format!("extension {x}: {e}"));
         }
+    }
+    // plugins before the files: their formats open them
+    app.plugin_dir = config_dir.as_ref().map(|c| c.join("rustydata/plugins"));
+    for p in cfg.plugins.iter().chain(&plugins) {
+        if let Err(e) = app.load_plugin(p) {
+            errors.push(format!("plugin {p}: {e}"));
+        }
+    }
+    if let Some(z) = timezone.or(cfg.timezone.clone())
+        && let Err(e) = app.use_timezone(&z)
+    {
+        errors.push(format!("timezone {z}: {e}"));
     }
     // Statements first, in order (an ATTACH before the query that reads it); then files and
     // queries, the first one ending on top of the stack (q goes to the next one).

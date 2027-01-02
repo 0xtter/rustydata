@@ -30,6 +30,14 @@ Keyboard-driven terminal spreadsheet in Rust (ratatui) on DuckDB. User docs: REA
   series expression) so `Enter` can open its rows. While a graph is shown, `App::key` sends keys
   to it first: `+ - Enter s` at App level, the rest to `Graph::key` (returns false: q/Esc close).
   Series colors: `COLORS` in graph.rs, gray beyond.
+- Plugins (`src/plugin.rs`: the YAML format, `BUNDLED` = `plugins/*.yaml` compiled in;
+  `src/app/plugins.rs`: loading, commands, formats, plus categories `b` and time zone `zT`). Field-
+  specific features (decoding, IOCs, log parsers) go in a plugin as DuckDB macros, not in Rust.
+  Macros are created with `run_statement` (both connections, kept in `setup` for `.sql` replays).
+  Plugin SQL: lambdas are `lambda x: ...` (DuckDB 2 refuses `x -> ...`); quote YAML values that
+  contain `: `; every bundled format has a sample in `src/tests/plugins.rs`.
+- Times with a zone (TIMESTAMPTZ) display in DuckDB's `TimeZone` when the icu extension is loaded
+  (it autoloads, and then uses the machine's zone): tests compare `epoch(...)`, not the text.
 
 Invariants that everything relies on:
 

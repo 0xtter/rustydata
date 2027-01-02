@@ -80,6 +80,13 @@ impl<B: Backend> App<B> {
                     s.cur_col = k;
                 });
             }
+            "type-date-utc" => {
+                let i = self.ci()?;
+                self.change_cols(|s| {
+                    s.cols[i].cast = Some(Cast::DateUtc);
+                    s.cols[i].width = 0;
+                });
+            }
             "type-int" | "type-float" | "type-currency" | "type-date" | "type-string" | "type-reset" => {
                 let i = self.ci()?;
                 let cast = match cmd {

@@ -359,23 +359,23 @@
 <text x="602.0" y="431.5" fill="#56b6c2" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  882.0</text>
 <text x="660.8" y="431.5" fill="#5c6370" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="449.5" fill="#61afef" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╭─</text>
-<text x="30.8" y="449.5" fill="#56b6c2" textLength="361.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> 5/125 · ↑↓ choose · Enter run · Esc close </text>
+<text x="30.8" y="449.5" fill="#56b6c2" textLength="361.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> 5/130 · ↑↓ choose · Enter run · Esc close </text>
 <text x="392.0" y="449.5" fill="#61afef" textLength="546.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">────────────────────────────────────────────────────────────────╮</text>
 <text x="14.0" y="467.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="467.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive-copy            open this cell (JSON, struct, list) as a sheet; on a frequency bin or database table… </text>
+<text x="22.4" y="467.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive-copy              open this cell (JSON, struct, list) as a sheet; on a frequency bin or database tab… </text>
 <text x="929.6" y="467.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="485.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="485.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive                 open this row, frequency bin (as a view), database table (as a view) or sheet  [Ente… </text>
+<text x="22.4" y="485.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive                   open this row, frequency bin (as a view), database table (as a view) or sheet  [En… </text>
 <text x="929.6" y="485.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="503.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="503.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive-selected        on a frequency sheet: open the rows of all selected bins  [gEnter]                    </text>
+<text x="22.4" y="503.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> dive-selected          on a frequency sheet: open the rows of all selected bins  [gEnter]                  </text>
 <text x="929.6" y="503.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="521.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="521.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> freq-keys            frequency table of the key columns  [gF]                                              </text>
+<text x="22.4" y="521.5" fill="#c8ccd4" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> freq-keys              frequency table of the key columns  [gF]                                            </text>
 <text x="929.6" y="521.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <rect x="22.4" y="526.0" width="907.8" height="18.6" fill="#61afef"/>
 <text x="14.0" y="539.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
-<text x="22.4" y="539.5" fill="#181a1f" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> freq-col             frequency table of this column  [F]                                                   </text>
+<text x="22.4" y="539.5" fill="#181a1f" textLength="907.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold"> freq-col               frequency table of this column  [F]                                                 </text>
 <text x="929.6" y="539.5" fill="#61afef" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
 <text x="14.0" y="557.5" fill="#61afef" textLength="924.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯</text>
 <text x="14.0" y="575.5" fill="#56b6c2" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve" font-weight="bold">command: </text>

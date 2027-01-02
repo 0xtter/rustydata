@@ -29,6 +29,7 @@ mod menu; // the menu bar and its submenus
 pub(crate) mod graph; // graphs of columns against the key columns
 mod mouse; // clicks and the wheel
 mod options; // settings lists (save, copy, open, graph, regex)
+mod plugins; // plugins (macros, commands, file formats), categories of rows, time zone
 mod sheet; // Sheet: rows cache, columns, layout
 mod sql; // X (run SQL), extensions
 mod sqlparse; // column names in user SQL (DuckDB's parser), splitting scripts
@@ -104,6 +105,12 @@ pub struct App<B: Backend> {
     pub(crate) graph_opts: graph::GraphOpts,
     /// How every regex command matches (`z/`), kept for the session.
     pub(crate) re_opts: options::RegexOpts,
+    /// Loaded plugins, in loading order.
+    pub(crate) plugins: Vec<crate::plugin::Plugin>,
+    /// Where plugins are looked for by name (`NAME.yaml`), besides the bundled ones.
+    pub plugin_dir: Option<std::path::PathBuf>,
+    /// Categories of rows (b), in the order they were first seen: their colors.
+    pub(crate) categories: Vec<String>,
     /// Open menu: [category, index in each open level...].
     pub menu: Option<Vec<usize>>,
     pub glyphs: &'static Glyphs,
@@ -153,6 +160,9 @@ impl<B: Backend> App<B> {
             graph_under: None,
             graph_opts: Default::default(),
             re_opts: Default::default(),
+            plugins: vec![],
+            plugin_dir: None,
+            categories: vec![],
             user_keys: vec![],
             menu: None,
             glyphs: &UNICODE,
@@ -227,14 +237,23 @@ impl<B: Backend> App<B> {
         let user = self.user_keys.iter().find(|(k, _)| *k == keys).map(|k| k.1);
         match user.or_else(|| command_for(&keys)) {
             Some(cmd) => self.run_cmd(cmd),
-            None => self.error(format!("no command on {keys}")),
+            None => match self.plugin_key(&keys) {
+                Some((p, c)) => self.run_plugin(p, c),
+                None => self.error(format!("no command on {keys}")),
+            },
         }
     }
 
     fn run_cmd(&mut self, cmd: &str) {
         self.status.clear();
         self.status_err = false;
-        match self.exec(cmd) {
+        let r = self.exec(cmd);
+        self.report(r);
+    }
+
+    /// A command's outcome on the status line.
+    fn report(&mut self, r: Res<()>) {
+        match r {
             Ok(()) => {}
             // Esc in a prompt, ^C on a query: said, not shown as an error
             Err(e) if e == CANCELLED => self.msg(CANCELLED),

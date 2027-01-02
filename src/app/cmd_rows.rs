@@ -91,6 +91,7 @@ impl<B: Backend> App<B> {
                 let v = self.prompt_fields(&[(&label, ""), ("with (Tab): ", "")]).ok_or(CANCELLED)?;
                 self.subst_regex(&v[0], &v[1], cmd == "subst-regex-all")?;
             }
+            "set-category" | "set-category-selected" => self.categorize(cmd.ends_with("selected"))?,
             "edit-selected" => {
                 let (c, _) = self.editable_col()?;
                 if self.sh().nsel == 0 {

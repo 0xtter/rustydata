@@ -276,7 +276,7 @@ pub fn open(conn: &Connection, path: &str, opts: &Options) -> Result<Vec<Relatio
     Ok(rels)
 }
 
-fn title_of(path: &str) -> String {
+pub fn title_of(path: &str) -> String {
     let path = strip_query(path);
     let file = path.rsplit('/').next().unwrap_or(path);
     file.split('.').next().filter(|s| !s.is_empty()).unwrap_or(file).to_string()

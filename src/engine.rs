@@ -112,6 +112,8 @@ pub enum Cast {
     Float,
     Currency,
     Date,
+    /// Date and time in UTC: a time with a zone, shown in the one set with zT.
+    DateUtc,
     Str,
 }
 
@@ -217,6 +219,11 @@ impl Column {
             Some(Cast::Float) => format!("TRY_CAST({r} AS DOUBLE)"),
             // date and time: a date alone becomes midnight
             Some(Cast::Date) => format!("TRY_CAST({r} AS TIMESTAMP)"),
+            // a time without a zone is taken as UTC; one with a zone (or an offset written after it) is kept
+            Some(Cast::DateUtc) => format!(
+                "CASE WHEN typeof({r}) = 'TIMESTAMP WITH TIME ZONE' OR regexp_matches(CAST({r} AS VARCHAR), '\\d:\\d{{2}}(:\\d{{2}}(\\.\\d+)?)?\\s*(Z|[+-]\\d{{2}}(:?\\d{{2}})?)$') \
+                 THEN TRY_CAST({r} AS TIMESTAMPTZ) ELSE TRY_CAST(CAST(TRY_CAST({r} AS TIMESTAMP) AS VARCHAR) || '+00' AS TIMESTAMPTZ) END"
+            ),
             // a JSON string becomes its text, without the JSON quotes
             Some(Cast::Str) if Kind::of_sql(&self.ty) == Kind::Json => format!("CASE json_type({r}) WHEN 'VARCHAR' THEN json_extract_string({r}, '$') ELSE CAST({r} AS VARCHAR) END"),
             Some(Cast::Str) => format!("CAST({r} AS VARCHAR)"),
@@ -231,7 +238,7 @@ impl Column {
             Some(Cast::Int) => Kind::Int,
             Some(Cast::Float) => Kind::Float,
             Some(Cast::Currency) => Kind::Currency,
-            Some(Cast::Date) => Kind::Date,
+            Some(Cast::Date | Cast::DateUtc) => Kind::Date,
             Some(Cast::Str) => Kind::Str,
         }
     }
@@ -258,6 +265,7 @@ impl Column {
         match (&self.format, self.kind()) {
             (Some(f), Kind::Date | Kind::Int | Kind::Float | Kind::Currency) => Some(f.clone()),
             (None, _) if self.cast == Some(Cast::Date) => Some(DATETIME.into()),
+            (None, _) if self.cast == Some(Cast::DateUtc) => Some(format!("{DATETIME} %z")),
             _ => None,
         }
     }
